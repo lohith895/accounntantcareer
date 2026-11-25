@@ -36,6 +36,24 @@ brew services start ollama
 ollama pull qwen3:4b
 ```
 
+### 4. LiveKit (Native Video Interviews)
+```bash
+brew install livekit livekit-cli
+livekit-server --dev --config livekit.yaml
+```
+Example `livekit.yaml` template (no secrets):
+```yaml
+port: 7880
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 60000
+  use_external_ip: false
+keys:
+  # Populate from LIVEKIT_API_KEY and LIVEKIT_API_SECRET in backend/.env
+```
+> **Production note:** Run `livekit-server` under `systemd` + the `livekit/egress` container on the **media VM only** (set `LIVEKIT_PUBLIC_URL=wss://...` and `RECORDING_ENABLED=true` when Egress is active).
+
 ### 4. Backend API & Worker (PM2)
 ```bash
 cd backend

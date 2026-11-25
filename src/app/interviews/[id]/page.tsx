@@ -29,6 +29,7 @@ interface JoinTokenResponse {
   token: string;
   roomName: string;
   livekitUrl: string;
+  recordingEnabled?: boolean;
 }
 
 const CONSENT_VERSION = "v1.0";
@@ -42,6 +43,7 @@ export default function InterviewRoomPage() {
   const [consentChecked, setConsentChecked] = useState(false);
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
+  const [recordingStarted, setRecordingStarted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -109,9 +111,30 @@ export default function InterviewRoomPage() {
             <Video className="w-4 h-4 text-emerald-400" />
             <span>{interview.roundType} Interview — Room {joinData.roomName}</span>
           </div>
-          <Link href="/" className="text-xs text-slate-300 hover:text-white">
-            Leave Room
-          </Link>
+          <div className="flex items-center gap-3">
+            {joinData.recordingEnabled && (
+              <button
+                type="button"
+                disabled={recordingStarted}
+                onClick={async () => {
+                  try {
+                    await apiFetch(`/api/interviews/${interviewId}/recording/start`, {
+                      method: "POST",
+                    });
+                    setRecordingStarted(true);
+                  } catch (err) {
+                    setError(err instanceof ApiError ? err.message : "Unable to start recording");
+                  }
+                }}
+                className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-semibold"
+              >
+                {recordingStarted ? "Recording Active" : "Start Recording"}
+              </button>
+            )}
+            <Link href="/" className="text-xs text-slate-300 hover:text-white">
+              Leave Room
+            </Link>
+          </div>
         </div>
         <div className="flex-1 min-h-0">
           <LiveKitRoom
