@@ -1,25 +1,60 @@
-# AccountantsCareer.com — India's Premier Career Portal for the Accountants Industry
+# AccountantsCareer.com
 
-**AccountantsCareer.com** is dedicated solely to practical accounting roles across businesses, manufacturing plants, retail, and corporate offices:
-- **Junior Accountants & Trainees** (Freshers, B.Com, M.Com, DFA diploma holders)
-- **Senior Accountants** (Tally Prime, balance sheet finalization, GST 3B, BRS)
-- **Accounts Payable (AP) Executives** (Vendor reconciliation, 3-way matching, 194C/194Q TDS)
-- **Accounts Receivable (AR) & Billing Executives** (GST E-Invoicing, E-Way bills, debtor aging)
-- **GST & TDS Return Filing Accountants**
-- **Cloud Bookkeepers** (Zoho Books, QuickBooks Online, Marg ERP)
+Recruitment platform for accounting professionals (Next.js frontend + NestJS API & BullMQ worker).
 
 ---
 
-## 🚀 Live Local Server
-👉 **[http://localhost:3000](http://localhost:3000)**
+## Native Local & Server Setup (No Docker)
 
----
+### 1. MongoDB (Single-Node Replica Set `rs0`)
+Transactions require MongoDB running as a replica set:
+```bash
+brew tap mongodb/brew
+brew install mongodb-community
+```
+Add to your `mongod.conf` (typically `/opt/homebrew/etc/mongod.conf`):
+```yaml
+replication:
+  replSetName: rs0
+```
+Start MongoDB and initiate `rs0`:
+```bash
+brew services start mongodb-community
+mongosh --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'
+```
 
-## 🌟 Key Pages on AccountantsCareer.com
+### 2. Redis
+```bash
+brew install redis
+brew services start redis
+```
 
-1. **Homepage** [`/`](http://localhost:3000): Specialized hero search by practical accounting role and software.
-2. **Job Search** [`/jobs`](http://localhost:3000/jobs): Live interactive filters for Junior/Senior Accountant roles, Tally, Zoho Books, B.Com, and cities.
-3. **Job Details & 1-Click Apply** [`/jobs/acc-job-1`](http://localhost:3000/jobs/acc-job-1): Clear practical responsibilities, software prerequisites, and instant application modal with Tally experience highlights.
-4. **Post an Accountant Job** [`/post-job`](http://localhost:3000/post-job): Tailored employer form for manufacturing SMEs, trading companies, and retail businesses.
-5. **Employer ATS Dashboard** [`/employer/dashboard`](http://localhost:3000/employer/dashboard): Review candidate Tally skills, experience, notice period, and manage candidate statuses.
-6. **Salary Benchmark** [`/salary-guide`](http://localhost:3000/salary-guide): Practical salary ranges across Junior, Mid, and Senior Accountants across Indian cities.
+### 3. Ollama (Local AI Evaluation)
+```bash
+brew install ollama
+brew services start ollama
+ollama pull qwen3:4b
+```
+
+### 4. Backend API & Worker (PM2)
+```bash
+cd backend
+npm ci
+npm run build
+node dist/seed.js
+pm2 start ecosystem.config.js
+```
+`backend/ecosystem.config.js` runs `accountantcareer-api` (`dist/main.js`) and `accountantcareer-worker` (`dist/worker.js`) in `fork` mode (cluster off) and loads variables from `backend/.env`.
+
+### 5. Frontend (Next.js)
+```bash
+npm ci
+npm run dev
+```
+
+### 6. Tests
+Backend e2e tests run against `mongodb-memory-server` in `replSet` mode (no external MongoDB required):
+```bash
+npm --prefix backend test
+npm --prefix backend run test:e2e -- --maxWorkers=2
+```
