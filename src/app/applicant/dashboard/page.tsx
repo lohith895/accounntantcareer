@@ -4,20 +4,17 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { apiFetch, ApiError } from "@/lib/api";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import {
-  User,
   Briefcase,
   CheckCircle2,
-  Clock,
   Award,
   AlertCircle,
-  FileText,
   CreditCard,
   Building2,
   MapPin,
-  ExternalLink,
   BookOpen,
   ArrowRight,
   Sparkles,
@@ -28,10 +25,30 @@ export default function ApplicantDashboard() {
   const router = useRouter();
 
   const [activeTab, setActiveTab] = useState<"applications" | "passport" | "profile">("applications");
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [applications, setApplications] = useState<any[]>([]);
-  const [profileData, setProfileData] = useState<any>(null);
+  const [skillRecords, setSkillRecords] = useState<
+    Array<{
+      id: string;
+      category: string;
+      score: number;
+      maxScore: number;
+      percentage: number;
+      verifiedStatus: string;
+    }>
+  >([]);
+  const [assessmentTemplates, setAssessmentTemplates] = useState<
+    Array<{ id: string; title: string; category: string; description?: string }>
+  >([]);
+  const [startingTemplateId, setStartingTemplateId] = useState<string | null>(null);
+  const [offers, setOffers] = useState<
+    Array<{ id: string; offeredCtcLPA: number; offeredSalaryMonthly: number; dateOfJoining: string; status: string }>
+  >([]);
+  const [placements, setPlacements] = useState<
+    Array<{ id: string; status: string; dateOfJoining: string; candidateJoiningConfirmed: boolean }>
+  >([]);
   const [payingFee, setPayingFee] = useState(false);
-  const [paymentSuccess, setPaymentSuccess] = useState(false);
+  const [, setPaymentSuccess] = useState(false);
 
   useEffect(() => {
     if (!loading && (!user || user.role !== "APPLICANT")) {
@@ -41,11 +58,9 @@ export default function ApplicantDashboard() {
 
   const fetchApplications = async () => {
     try {
-      const res = await fetch("/api/applications");
-      if (res.ok) {
-        const data = await res.json();
-        setApplications(data.applications || []);
-      }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const data = await apiFetch<{ data?: any[] }>("/api/applicants/me/applications");
+      setApplications(data.data || []);
     } catch (e) {
       console.error(e);
     }
@@ -53,23 +68,148 @@ export default function ApplicantDashboard() {
 
   useEffect(() => {
     if (user && user.role === "APPLICANT") {
-      fetchApplications();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      apiFetch<{ data?: any[] }>("/api/applicants/me/applications")
+        .then((data) => setApplications(data.data || []))
+        .catch((e) => console.error(e));
+      apiFetch<{
+        records?: Array<{
+          id: string;
+          category: string;
+          score: number;
+          maxScore: number;
+          percentage: number;
+          verifiedStatus: string;
+        }>;
+      }>("/api/applicants/me/skill-passport")
+        .then((res) => setSkillRecords(res.records || []))
+        .catch((e) => console.error(e));
+      apiFetch<{ data?: Array<{ id: string; title: string; category: string; description?: string }> }>(
+        "/api/assessment-templates",
+      )
+        .then((res) => setAssessmentTemplates(res.data || []))
+        .catch((e) => console.error(e));
+      apiFetch<{ data?: Array<{ id: string; offeredCtcLPA: number; offeredSalaryMonthly: number; dateOfJoining: string; status: string }> }>("/api/offers/me")
+        .then((res) => setOffers(res.data || []))
+        .catch((e) => console.error(e));
+      apiFetch<{ data?: Array<{ id: string; status: string; dateOfJoining: string; candidateJoiningConfirmed: boolean }> }>("/api/placements")
+        .then((res) => setPlacements(res.data || []))
+        .catch((e) => console.error(e));
     }
   }, [user]);
+
+  const handleRespondOffer = async (offerId: string, decision: "accept" | "decline") => {
+    try {
+      await apiFetch(`/api/offers/${offerId}/${decision}`, { method: "POST" });
+      const [oRes, pRes] = await Promise.all([
+        apiFetch<{ data?: typeof offers }>("/api/offers/me"),
+        apiFetch<{ data?: typeof placements }>("/api/placements"),
+      ]);
+      setOffers(oRes.data || []);
+      setPlacements(pRes.data || []);
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : "Failed to update offer");
+    }
+  };
+
+  const handleConfirmJoining = async (placementId: string) => {
+    try {
+      await apiFetch(`/api/placements/${placementId}/confirm-joining`, { method: "POST" });
+      const pRes = await apiFetch<{ data?: typeof placements }>("/api/placements");
+      setPlacements(pRes.data || []);
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : "Joining can only be confirmed on or after Date of Joining");
+    }
+  };
+
+  const handleStartAssessment = async (templateId: string) => {
+    try {
+      setStartingTemplateId(templateId);
+      const attempt = await apiFetch<{ id: string }>(`/api/assessments/${templateId}/attempts`, {
+        method: "POST",
+      });
+      router.push(`/assessments/${attempt.id}`);
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : "Unable to start assessment");
+    } finally {
+      setStartingTemplateId(null);
+    }
+  };
+
+  const loadRazorpayScript = (): Promise<boolean> =>
+    new Promise((resolve) => {
+      if (typeof window === "undefined") return resolve(false);
+      if ((window as unknown as { Razorpay?: unknown }).Razorpay) return resolve(true);
+      const script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
+    });
 
   const handlePayEntitlementFee = async () => {
     setPayingFee(true);
     try {
-      const res = await fetch("/api/payments/applicant-fee", { method: "POST" });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setPaymentSuccess(true);
-        await refreshUser();
-      } else {
-        alert(data.error || "Payment failed");
+      const order = await apiFetch<{
+        orderId: string;
+        amountPaise: number;
+        currency: string;
+        keyId: string;
+      }>("/api/payments/orders", {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({}),
+      });
+
+      const loaded = await loadRazorpayScript();
+      const RazorpayCtor = (
+        window as unknown as {
+          Razorpay?: new (opts: Record<string, unknown>) => { open: () => void };
+        }
+      ).Razorpay;
+
+      if (!loaded || !RazorpayCtor) {
+        alert("Unable to load Razorpay Checkout. Please check your connection.");
+        return;
       }
-    } catch {
-      alert("Payment processing error");
+
+      const rzp = new RazorpayCtor({
+        key: order.keyId,
+        amount: order.amountPaise,
+        currency: order.currency,
+        name: "AccountantsCareer.com",
+        description: "One-time ₹299 Platform Entitlement",
+        order_id: order.orderId,
+        prefill: {
+          name: user?.fullName,
+          email: user?.email,
+          contact: user?.phone || "",
+        },
+        handler: async (resp: {
+          razorpay_order_id: string;
+          razorpay_payment_id: string;
+          razorpay_signature: string;
+        }) => {
+          try {
+            await apiFetch("/api/payments/verify", {
+              method: "POST",
+              body: JSON.stringify({
+                orderId: resp.razorpay_order_id,
+                paymentId: resp.razorpay_payment_id,
+                signature: resp.razorpay_signature,
+              }),
+            });
+            setPaymentSuccess(true);
+            await refreshUser();
+            await fetchApplications();
+          } catch (err) {
+            alert(err instanceof ApiError ? err.message : "Payment verification failed");
+          }
+        },
+      });
+      rzp.open();
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : "Payment processing error");
     } finally {
       setPayingFee(false);
     }
@@ -190,6 +330,53 @@ export default function ApplicantDashboard() {
         {/* TAB 1: APPLICATIONS */}
         {activeTab === "applications" && (
           <div className="space-y-4">
+            {offers.filter((o) => o.status === "RELEASED").map((offer) => (
+              <div key={offer.id} className="bg-emerald-50 border border-emerald-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <span className="text-[11px] font-bold uppercase text-emerald-800">Formal Job Offer Released</span>
+                  <div className="text-sm font-bold text-slate-900 mt-0.5">
+                    ₹{offer.offeredSalaryMonthly.toLocaleString("en-IN")}/month ({offer.offeredCtcLPA} LPA) • DOJ: {new Date(offer.dateOfJoining).toLocaleDateString()}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleRespondOffer(offer.id, "accept")}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                  >
+                    Accept Offer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleRespondOffer(offer.id, "decline")}
+                    className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-semibold"
+                  >
+                    Decline
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            {placements.map((pl) => (
+              <div key={pl.id} className="bg-blue-50 border border-blue-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <span className="text-[11px] font-bold uppercase text-blue-800">Placement Status: {pl.status}</span>
+                  <div className="text-xs text-slate-700 mt-0.5">
+                    DOJ: {new Date(pl.dateOfJoining).toLocaleDateString()}
+                  </div>
+                </div>
+                {!pl.candidateJoiningConfirmed && (
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmJoining(pl.id)}
+                    className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+                  >
+                    Confirm Joining
+                  </button>
+                )}
+              </div>
+            ))}
+
             {applications.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center">
                 <Briefcase className="w-12 h-12 text-slate-300 mx-auto mb-3" />
@@ -295,61 +482,58 @@ export default function ApplicantDashboard() {
               </div>
 
               {/* Skill Scores Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 mb-8">
-                <div className="p-4 bg-slate-50 rounded-xl border border-slate-100">
-                  <div className="text-xs text-slate-500 mb-1">Tally Prime Operations</div>
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-2xl font-bold text-slate-900">92%</span>
-                    <span className="text-[10px] font-semibold text-emerald-600">Advanced</span>
-                  </div>
-                  <div className="w-full bg-slate-200 h-1.5 rounded-full mt-2">
-                    <div className="bg-emerald-600 h-1.5 rounded-full" style={{ width: "92%" }}></div>
-                  </div>
+              {skillRecords.length === 0 ? (
+                <div className="p-6 bg-slate-50 rounded-xl border border-slate-100 text-xs text-slate-500 mb-6">
+                  No verified assessments yet. Take an assessment below to build your Skill Passport.
                 </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 mb-6">
+                  {skillRecords.map((rec) => (
+                    <div key={rec.id} className="p-4 bg-slate-50 rounded-xl border border-slate-100">
+                      <div className="text-xs text-slate-500 mb-1">{rec.category}</div>
+                      <div className="flex items-baseline justify-between">
+                        <span className="text-2xl font-bold text-slate-900">{Math.round(rec.percentage)}%</span>
+                        <span className="text-[10px] font-semibold text-emerald-600">{rec.verifiedStatus}</span>
+                      </div>
+                      <div className="w-full bg-slate-200 h-1.5 rounded-full mt-2">
+                        <div
+                          className="bg-emerald-600 h-1.5 rounded-full"
+                          style={{ width: `${Math.min(100, Math.max(0, rec.percentage))}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
 
-                <div className="p-4 bg-slate-50 rounded-xl border border-slate-100">
-                  <div className="text-xs text-slate-500 mb-1">Journal & Finalisation</div>
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-2xl font-bold text-slate-900">88%</span>
-                    <span className="text-[10px] font-semibold text-emerald-600">Proficient</span>
+              {/* Available Assessments */}
+              <div className="mb-8">
+                <h3 className="text-sm font-bold text-slate-900 mb-3">Available Skill Assessments</h3>
+                {assessmentTemplates.length === 0 ? (
+                  <p className="text-xs text-slate-500">No assessment templates published yet.</p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {assessmentTemplates.map((tpl) => (
+                      <div
+                        key={tpl.id}
+                        className="p-4 rounded-xl border border-slate-200 flex items-center justify-between gap-3"
+                      >
+                        <div>
+                          <div className="text-sm font-semibold text-slate-900">{tpl.title}</div>
+                          <div className="text-xs text-slate-500">{tpl.category}</div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={startingTemplateId === tpl.id}
+                          onClick={() => void handleStartAssessment(tpl.id)}
+                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold shrink-0"
+                        >
+                          {startingTemplateId === tpl.id ? "Starting..." : "Start"}
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                  <div className="w-full bg-slate-200 h-1.5 rounded-full mt-2">
-                    <div className="bg-emerald-600 h-1.5 rounded-full" style={{ width: "88%" }}></div>
-                  </div>
-                </div>
-
-                <div className="p-4 bg-slate-50 rounded-xl border border-slate-100">
-                  <div className="text-xs text-slate-500 mb-1">MS Excel & Pivot Tables</div>
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-2xl font-bold text-slate-900">90%</span>
-                    <span className="text-[10px] font-semibold text-blue-600">Advanced</span>
-                  </div>
-                  <div className="w-full bg-slate-200 h-1.5 rounded-full mt-2">
-                    <div className="bg-blue-600 h-1.5 rounded-full" style={{ width: "90%" }}></div>
-                  </div>
-                </div>
-
-                <div className="p-4 bg-slate-50 rounded-xl border border-slate-100">
-                  <div className="text-xs text-slate-500 mb-1">GST Return Compliance</div>
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-2xl font-bold text-slate-900">78%</span>
-                    <span className="text-[10px] font-semibold text-amber-600">Intermediate</span>
-                  </div>
-                  <div className="w-full bg-slate-200 h-1.5 rounded-full mt-2">
-                    <div className="bg-amber-500 h-1.5 rounded-full" style={{ width: "78%" }}></div>
-                  </div>
-                </div>
-
-                <div className="p-4 bg-slate-50 rounded-xl border border-slate-100">
-                  <div className="text-xs text-slate-500 mb-1">TDS Deductions (Form 26Q)</div>
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-2xl font-bold text-slate-900">74%</span>
-                    <span className="text-[10px] font-semibold text-amber-600">Intermediate</span>
-                  </div>
-                  <div className="w-full bg-slate-200 h-1.5 rounded-full mt-2">
-                    <div className="bg-amber-500 h-1.5 rounded-full" style={{ width: "74%" }}></div>
-                  </div>
-                </div>
+                )}
               </div>
 
               {/* STEPWAY TRAININGS (Optional Upskilling Bridge) */}

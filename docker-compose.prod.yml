@@ -1,0 +1,79 @@
+services:
+  mongo1:
+    image: mongo:7
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    volumes: ["mongo1_data:/data/db"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: { driver: "json-file", options: { max-size: "50m", max-file: "5" } }
+
+  mongo2:
+    image: mongo:7
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    volumes: ["mongo2_data:/data/db"]
+    logging: { driver: "json-file", options: { max-size: "50m", max-file: "5" } }
+
+  mongo3:
+    image: mongo:7
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    volumes: ["mongo3_data:/data/db"]
+    logging: { driver: "json-file", options: { max-size: "50m", max-file: "5" } }
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+    volumes: ["minio_data:/data"]
+
+  api:
+    build: { context: ./backend, dockerfile: Dockerfile }
+    env_file: [./docs/env.prod.template]
+    depends_on: [mongo1, redis, minio]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4000/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging: { driver: "json-file", options: { max-size: "50m", max-file: "10" } }
+
+  worker:
+    build: { context: ./backend, dockerfile: Dockerfile }
+    command: ["node", "dist/worker.js"]
+    env_file: [./docs/env.prod.template]
+    depends_on: [mongo1, redis, minio]
+    logging: { driver: "json-file", options: { max-size: "50m", max-file: "10" } }
+
+  web:
+    build: { context: ., dockerfile: Dockerfile.web }
+    environment:
+      BACKEND_URL: http://api:4000
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
+    depends_on: [api]
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    depends_on: [web, api]
+
+volumes:
+  mongo1_data:
+  mongo2_data:
+  mongo3_data:
+  minio_data:

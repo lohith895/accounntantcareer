@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { apiFetch } from "@/lib/api";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import {
@@ -21,13 +22,48 @@ import {
   ArrowRight,
 } from "lucide-react";
 
+interface PendingHrItem {
+  id: string;
+  fullName: string;
+  email: string;
+  mobileNumber: string;
+  totalRecruitmentExpYears: number;
+  accountingHiringExpYears: number;
+  workingHoursAvailability: string;
+  languagesSpoken: string;
+}
+
+interface AdminOverviewData {
+  metrics?: {
+    totalApplicants?: number;
+    totalEmployers?: number;
+    totalHRs?: number;
+    totalPlacements?: number;
+    totalVacancies?: number;
+    totalApplications?: number;
+    financials?: {
+      applicantRevenue?: number;
+      totalCommissionLiability?: number;
+      paidCommissions?: number;
+    };
+  };
+  pendingHRs?: PendingHrItem[];
+}
+
 export default function AdminDashboard() {
   const { user, loading } = useAuth();
   const router = useRouter();
 
-  const [data, setData] = useState<any>(null);
-  const [activeTab, setActiveTab] = useState<"overview" | "approvals" | "finance" | "config">("overview");
+  const [data, setData] = useState<AdminOverviewData | null>(null);
+  const [activeTab, setActiveTab] = useState<"overview" | "approvals" | "finance" | "config" | "audit" | "reports">("overview");
   const [actionLoading, setActionLoading] = useState(false);
+  const [commissionsList, setCommissionsList] = useState<Array<{ id: string; amountPaise: number; status: string; fundingStatus: string }>>([]);
+  const [payoutBatches, setPayoutBatches] = useState<Array<{ id: string; netAmountPaise: number; status: string; paymentReference?: string }>>([]);
+  const [auditLogs, setAuditLogs] = useState<Array<{ id: string; action: string; entityType: string; role?: string; createdAt: string }>>([]);
+  const [reportType, setReportType] = useState("recruitment");
+  const [reportRows, setReportRows] = useState<Array<Record<string, unknown>>>([]);
+  const [settingKey, setSettingKey] = useState("COMMISSIONS_LIVE");
+  const [settingValue, setSettingValue] = useState("true");
 
   useEffect(() => {
     if (!loading && (!user || user.role !== "ADMIN")) {
@@ -37,37 +73,106 @@ export default function AdminDashboard() {
 
   const loadAdminData = async () => {
     try {
-      const res = await fetch("/api/admin/overview");
-      if (res.ok) {
-        const d = await res.json();
-        setData(d);
-      }
+      const [d, c, a] = await Promise.all([
+        apiFetch<AdminOverviewData>("/api/admin/overview"),
+        apiFetch<{ data?: Array<{ id: string; amountPaise: number; status: string; fundingStatus: string }>; batches?: Array<{ id: string; netAmountPaise: number; status: string; paymentReference?: string }> }>("/api/admin/commissions").catch(() => ({ data: [], batches: [] })),
+        apiFetch<{ data?: Array<{ id: string; action: string; entityType: string; role?: string; createdAt: string }> }>("/api/admin/audit-logs").catch(() => ({ data: [] })),
+      ]);
+      setData(d);
+      setCommissionsList(c.data || []);
+      setPayoutBatches(c.batches || []);
+      setAuditLogs(a.data || []);
     } catch (e) {
       console.error(e);
     }
   };
 
-  useEffect(() => {
-    if (user && user.role === "ADMIN") {
-      loadAdminData();
+  const handleCommissionApprove = async (id: string) => {
+    try {
+      await apiFetch(`/api/admin/commissions/${id}/approve`, { method: "POST" });
+      await loadAdminData();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to approve commission");
     }
+  };
+
+  const handleCreatePayoutBatch = async () => {
+    const approvedIds = commissionsList.filter((c) => c.status === "APPROVED").map((c) => c.id);
+    if (approvedIds.length === 0) return alert("No APPROVED commissions to batch.");
+    await apiFetch("/api/admin/payouts", {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ commissionIds: approvedIds }),
+    });
+    await loadAdminData();
+  };
+
+  const handleAuthoriseBatch = async (batchId: string) => {
+    try {
+      await apiFetch(`/api/admin/payouts/${batchId}/authorise`, { method: "POST" });
+      await loadAdminData();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "A different admin must authorise this batch");
+    }
+  };
+
+  const handleMarkBatchPaid = async (batchId: string) => {
+    const ref = prompt("Enter UTR / Bank Payment Reference:");
+    if (!ref) return;
+    await apiFetch(`/api/admin/payouts/${batchId}/mark-paid`, {
+      method: "POST",
+      body: JSON.stringify({ reference: ref }),
+    });
+    await loadAdminData();
+  };
+
+  const handleUpdateSetting = async () => {
+    await apiFetch(`/api/admin/settings/${settingKey}`, {
+      method: "PUT",
+      body: JSON.stringify({ value: settingValue }),
+    });
+    await loadAdminData();
+    alert(`Updated ${settingKey}`);
+  };
+
+  const handleLoadReport = async (type: string) => {
+    setReportType(type);
+    const res = await apiFetch<{ data?: Array<Record<string, unknown>> }>(`/api/admin/reports/${type}`);
+    setReportRows(res.data || []);
+  };
+
+  useEffect(() => {
+    if (!user || user.role !== "ADMIN") return;
+    let active = true;
+    Promise.all([
+      apiFetch<AdminOverviewData>("/api/admin/overview"),
+      apiFetch<{ data?: Array<{ id: string; amountPaise: number; status: string; fundingStatus: string }>; batches?: Array<{ id: string; netAmountPaise: number; status: string; paymentReference?: string }> }>("/api/admin/commissions").catch(() => ({ data: [], batches: [] })),
+      apiFetch<{ data?: Array<{ id: string; action: string; entityType: string; role?: string; createdAt: string }> }>("/api/admin/audit-logs").catch(() => ({ data: [] })),
+    ])
+      .then(([d, c, a]) => {
+        if (!active) return;
+        setData(d);
+        setCommissionsList(c.data || []);
+        setPayoutBatches(c.batches || []);
+        setAuditLogs(a.data || []);
+      })
+      .catch((e) => console.error(e));
+    return () => {
+      active = false;
+    };
   }, [user]);
 
   const handleHRApproval = async (hrId: string, status: "APPROVED" | "REJECTED") => {
     setActionLoading(true);
     try {
-      const res = await fetch("/api/admin/hr-approval", {
+      const action = status === "APPROVED" ? "approve" : "reject";
+      await apiFetch(`/api/admin/hr/${hrId}/${action}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ hrId, status }),
+        body: JSON.stringify({}),
       });
-      if (res.ok) {
-        await loadAdminData();
-      } else {
-        alert("Failed to update HR recruiter status");
-      }
+      await loadAdminData();
     } catch {
-      alert("Error updating status");
+      alert("Failed to update HR recruiter status");
     } finally {
       setActionLoading(false);
     }
@@ -200,6 +305,27 @@ export default function AdminDashboard() {
             <Settings className="w-4 h-4" />
             System Configuration
           </button>
+
+          <button
+            onClick={() => setActiveTab("audit")}
+            className={`pb-3 text-sm font-semibold transition-all relative ${
+              activeTab === "audit" ? "text-blue-600 border-b-2 border-blue-600" : "text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            Audit Logs ({auditLogs.length})
+          </button>
+
+          <button
+            onClick={() => {
+              setActiveTab("reports");
+              void handleLoadReport(reportType);
+            }}
+            className={`pb-3 text-sm font-semibold transition-all relative ${
+              activeTab === "reports" ? "text-blue-600 border-b-2 border-blue-600" : "text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            Reports & CSV
+          </button>
         </div>
 
         {/* TAB 1: OVERVIEW */}
@@ -242,7 +368,7 @@ export default function AdminDashboard() {
                 No pending HR recruiter applications requiring verification.
               </div>
             ) : (
-              data.pendingHRs.map((hr: any) => (
+              data.pendingHRs.map((hr) => (
                 <div
                   key={hr.id}
                   className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4"
@@ -315,8 +441,60 @@ export default function AdminDashboard() {
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed">
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed mb-6">
               💡 <strong>Deficit Safeguard Architecture:</strong> The platform maintains an auditable ledger that separates candidate subscriptions from commission liabilities. Funding is configured to automatically draw from <em>PLATFORM_SUBSIDY</em> without disrupting payouts.
+            </div>
+
+            <div className="flex items-center justify-between mb-3">
+              <h4 className="text-sm font-bold text-slate-900">HR Commissions & Payout Batches</h4>
+              <button
+                type="button"
+                onClick={() => void handleCreatePayoutBatch()}
+                className="px-3 py-1.5 rounded-lg bg-purple-600 text-white text-xs font-semibold hover:bg-purple-700"
+              >
+                Batch Approved Commissions
+              </button>
+            </div>
+            <div className="divide-y divide-slate-100 text-xs mb-6">
+              {commissionsList.map((c) => (
+                <div key={c.id} className="py-2.5 flex items-center justify-between">
+                  <div>
+                    <span className="font-semibold">₹{(c.amountPaise / 100).toFixed(2)}</span>
+                    <span className="ml-2 text-slate-500">{c.status} ({c.fundingStatus})</span>
+                  </div>
+                  {c.status === "PENDING_VERIFICATION" && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCommissionApprove(c.id)}
+                      className="px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold"
+                    >
+                      Approve
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="divide-y divide-slate-100 text-xs">
+              {payoutBatches.map((b) => (
+                <div key={b.id} className="py-2.5 flex items-center justify-between">
+                  <div>
+                    <span className="font-semibold">Batch Net ₹{(b.netAmountPaise / 100).toFixed(2)}</span>
+                    <span className="ml-2 text-slate-500">{b.status}</span>
+                  </div>
+                  <div className="flex gap-2">
+                    {b.status === "CREATED" && (
+                      <button type="button" onClick={() => void handleAuthoriseBatch(b.id)} className="px-2.5 py-1 rounded bg-blue-600 text-white font-semibold">
+                        Authorise
+                      </button>
+                    )}
+                    {b.status === "AUTHORISED" && (
+                      <button type="button" onClick={() => void handleMarkBatchPaid(b.id)} className="px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold">
+                        Mark Paid
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -366,6 +544,83 @@ export default function AdminDashboard() {
                 <div className="font-mono font-bold text-slate-900">5 Vacancies</div>
               </div>
             </div>
+
+            <div className="mt-6 pt-6 border-t border-slate-200 flex flex-wrap items-end gap-3">
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">Setting Key</label>
+                <input
+                  type="text"
+                  value={settingKey}
+                  onChange={(e) => setSettingKey(e.target.value)}
+                  className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">New Value</label>
+                <input
+                  type="text"
+                  value={settingValue}
+                  onChange={(e) => setSettingValue(e.target.value)}
+                  className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleUpdateSetting()}
+                className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+              >
+                Save Setting
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeTab === "audit" && (
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+            <h3 className="text-base font-bold text-slate-900 mb-4">Audit Logs</h3>
+            <div className="divide-y divide-slate-100 text-xs">
+              {auditLogs.map((log) => (
+                <div key={log.id} className="py-2.5 flex items-center justify-between">
+                  <div>
+                    <span className="font-mono font-semibold text-slate-900">{log.action}</span>
+                    <span className="ml-2 text-slate-500">{log.entityType} ({log.role ?? "SYSTEM"})</span>
+                  </div>
+                  <span className="text-slate-400">{new Date(log.createdAt).toLocaleString()}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {activeTab === "reports" && (
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <select
+                value={reportType}
+                onChange={(e) => void handleLoadReport(e.target.value)}
+                className="border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold"
+              >
+                <option value="recruitment">Recruitment</option>
+                <option value="hr-productivity">HR Productivity</option>
+                <option value="closure-time">Closure Time</option>
+                <option value="applicant-activity">Applicant Activity</option>
+                <option value="employer-activity">Employer Activity</option>
+                <option value="assessment-results">Assessment Results</option>
+                <option value="collections">Collections</option>
+                <option value="refunds">Refunds</option>
+                <option value="commission-liability">Commission Liability</option>
+                <option value="payouts">Payouts</option>
+              </select>
+              <a
+                href={`/api/admin/reports/${reportType}?format=csv`}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-semibold"
+              >
+                Export CSV
+              </a>
+            </div>
+            <pre className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs overflow-x-auto">
+              {JSON.stringify(reportRows, null, 2)}
+            </pre>
           </div>
         )}
       </main>

@@ -1,13 +1,43 @@
 import { notFound } from 'next/navigation';
-import { getJobById, getJobs } from '@/lib/db';
-import JobDetailsClient from './JobDetailsClient';
 import { Metadata } from 'next';
+import { cookies } from 'next/headers';
+import VacancyDetailsClient from './VacancyDetailsClient';
+import { BackendVacancy } from '@/lib/vacancy-mapper';
 
-export async function generateStaticParams() {
-  const jobs = await getJobs();
-  return jobs.map((job) => ({
-    id: job.id,
-  }));
+export const dynamic = 'force-dynamic';
+
+const BACKEND_URL = process.env.BACKEND_URL || 'http://localhost:4000';
+
+async function fetchVacancy(id: string): Promise<BackendVacancy | null> {
+  try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get('ac_auth_token')?.value;
+    const res = await fetch(`${BACKEND_URL}/api/v1/vacancies/${id}`, {
+      cache: 'no-store',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as BackendVacancy;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchSimilarVacancies(current: BackendVacancy): Promise<BackendVacancy[]> {
+  try {
+    const params = new URLSearchParams({
+      limit: '4',
+      category: current.category,
+    });
+    const res = await fetch(`${BACKEND_URL}/api/v1/vacancies?${params.toString()}`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) return [];
+    const payload = (await res.json()) as { data?: BackendVacancy[] };
+    return (payload.data ?? []).filter((v) => v.id !== current.id).slice(0, 3);
+  } catch {
+    return [];
+  }
 }
 
 interface PageProps {
@@ -16,32 +46,28 @@ interface PageProps {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params;
-  const job = await getJobById(id);
+  const vacancy = await fetchVacancy(id);
 
-  if (!job) {
+  if (!vacancy) {
     return {
-      title: 'Job Not Found | AccountantsCareer.com',
+      title: 'Vacancy Not Found | AccountantsCareer.com',
     };
   }
 
   return {
-    title: `${job.title} at ${job.company} | AccountantsCareer.com`,
-    description: `${job.title} vacancy in ${job.city}. Required: ${job.qualifications.join(', ')} • ${job.salaryLabel}`,
+    title: `${vacancy.jobTitle} (${vacancy.district}) | AccountantsCareer.com`,
+    description: `${vacancy.jobTitle} in ${vacancy.cityArea}, ${vacancy.district}. Required: ${vacancy.requiredQualification} • ₹${vacancy.salaryMinLPA} - ${vacancy.salaryMaxLPA} LPA`,
   };
 }
 
 export default async function JobDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const job = await getJobById(id);
+  const vacancy = await fetchVacancy(id);
 
-  if (!job) {
+  if (!vacancy) {
     notFound();
   }
 
-  const allJobs = await getJobs();
-  const similarJobs = allJobs
-    .filter((j) => j.id !== job.id && (j.category === job.category || j.city === job.city))
-    .slice(0, 3);
-
-  return <JobDetailsClient job={job} similarJobs={similarJobs} />;
+  const similarVacancies = await fetchSimilarVacancies(vacancy);
+  return <VacancyDetailsClient vacancy={vacancy} similarVacancies={similarVacancies} />;
 }

@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Job, AccountantQualification } from '@/types/job';
-import { X, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { apiFetch, ApiError } from '@/lib/api';
+import { X, CheckCircle2, AlertCircle, Loader2, CreditCard } from 'lucide-react';
 
 interface ApplyModalProps {
   job: Job | null;
@@ -52,9 +54,11 @@ export default function ApplyModal({ job, isOpen, onClose, onSuccess }: ApplyMod
     coverNote: '',
   });
 
+  const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
+  const [needsPayment, setNeedsPayment] = useState(false);
 
   if (!isOpen || !job) return null;
 
@@ -71,30 +75,30 @@ export default function ApplyModal({ job, isOpen, onClose, onSuccess }: ApplyMod
     e.preventDefault();
     setLoading(true);
     setError('');
+    setNeedsPayment(false);
 
     try {
-      const response = await fetch('/api/applications', {
+      await apiFetch('/api/applications', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...formData,
-          jobId: job.id,
-          jobTitle: job.title,
-          companyName: job.company,
-          experienceYears: Number(formData.experienceYears) || 0,
-          noticePeriodDays: Number(formData.noticePeriodDays) || 15,
-        }),
+        body: JSON.stringify({ vacancyId: job.id }),
       });
-
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to submit application');
-      }
 
       setSubmitted(true);
       if (onSuccess) onSuccess();
-    } catch (err: any) {
-      setError(err.message || 'Something went wrong. Please try again.');
+    } catch (err: unknown) {
+      if (err instanceof ApiError) {
+        if (err.status === 401) {
+          onClose();
+          router.push('/login');
+          return;
+        }
+        if (err.status === 402) {
+          setNeedsPayment(true);
+        }
+        setError(err.message);
+      } else {
+        setError('Something went wrong. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
@@ -147,9 +151,24 @@ export default function ApplyModal({ job, isOpen, onClose, onSuccess }: ApplyMod
           ) : (
             <form onSubmit={handleSubmit} className="space-y-5">
               {error && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{error}</span>
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm flex flex-col gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{error}</span>
+                  </div>
+                  {needsPayment && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        router.push('/applicant/dashboard?pay=true');
+                      }}
+                      className="self-start inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      Activate ₹299 Entitlement
+                    </button>
+                  )}
                 </div>
               )}
 

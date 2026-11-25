@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { apiFetch, ApiError } from "@/lib/api";
 
 export interface UserSession {
   id: string;
@@ -33,7 +34,7 @@ interface AuthContextType {
   user: UserSession | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  register: (data: any) => Promise<{ success: boolean; error?: string }>;
+  register: (data: Record<string, unknown>) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -47,13 +48,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const fetchSession = async () => {
     try {
-      const res = await fetch("/api/auth/me");
-      if (res.ok) {
-        const data = await res.json();
-        setUser(data.user);
-      } else {
-        setUser(null);
-      }
+      const data = await apiFetch<{ user: UserSession | null }>("/api/auth/me");
+      setUser(data.user);
     } catch {
       setUser(null);
     } finally {
@@ -62,52 +58,65 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    fetchSession();
+    let active = true;
+    apiFetch<{ user: UserSession | null }>("/api/auth/me")
+      .then((data) => {
+        if (active) setUser(data.user);
+      })
+      .catch(() => {
+        if (active) setUser(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const login = async (email: string, password: string) => {
     try {
-      const res = await fetch("/api/auth/login", {
+      await apiFetch("/api/auth/login", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        return { success: false, error: data.error || "Login failed" };
-      }
       await fetchSession();
       return { success: true };
-    } catch {
-      return { success: false, error: "Network error during login" };
+    } catch (err) {
+      const message = err instanceof ApiError ? err.message : "Network error during login";
+      return { success: false, error: message };
     }
   };
 
-  const register = async (formData: any) => {
+  const register = async (formData: Record<string, unknown>) => {
     try {
-      const res = await fetch("/api/auth/register", {
+      const idempotencyKey =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+      await apiFetch("/api/auth/register", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Idempotency-Key": idempotencyKey,
+        },
         body: JSON.stringify(formData),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        return { success: false, error: data.error || "Registration failed" };
-      }
       await fetchSession();
       return { success: true };
-    } catch {
-      return { success: false, error: "Network error during registration" };
+    } catch (err) {
+      const message =
+        err instanceof ApiError ? err.message : "Network error during registration";
+      return { success: false, error: message };
     }
   };
 
   const logout = async () => {
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      await apiFetch("/api/auth/logout", { method: "POST" });
       setUser(null);
       router.push("/login");
     } catch {
-      // fallback redirect
       router.push("/login");
     }
   };
@@ -135,4 +144,3 @@ export function useAuth() {
   }
   return context;
 }
-

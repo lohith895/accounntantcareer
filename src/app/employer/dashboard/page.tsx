@@ -4,22 +4,13 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { apiFetch } from "@/lib/api";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import {
   Building2,
-  Users,
   CheckCircle,
-  Clock,
   PlusCircle,
-  Briefcase,
-  Award,
-  Phone,
-  Mail,
-  MapPin,
-  Calendar,
-  AlertCircle,
-  ArrowRight,
   ShieldCheck,
 } from "lucide-react";
 
@@ -27,13 +18,42 @@ export default function EmployerDashboard() {
   const { user, loading } = useAuth();
   const router = useRouter();
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [vacancies, setVacancies] = useState<any[]>([]);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [applications, setApplications] = useState<any[]>([]);
+  const [placements, setPlacements] = useState<
+    Array<{ id: string; applicationId: string; status: string; employerJoiningConfirmed: boolean }>
+  >([]);
   const [activeTab, setActiveTab] = useState<"vacancies" | "candidates">("vacancies");
   const [selectingCandidateId, setSelectingCandidateId] = useState<string | null>(null);
+  const [schedulingAppId, setSchedulingAppId] = useState<string | null>(null);
+  const [interviewRoundType, setInterviewRoundType] = useState("EMPLOYER_ROUND");
+  const [interviewScheduledAt, setInterviewScheduledAt] = useState("2026-12-01T10:00");
+  const [createdInterviewId, setCreatedInterviewId] = useState<string | null>(null);
   const [offeredSalaryMonthly, setOfferedSalaryMonthly] = useState("35000");
   const [doj, setDoj] = useState("2026-12-01");
   const [actionLoading, setActionLoading] = useState(false);
+
+  const handleScheduleInterview = async (applicationId: string) => {
+    try {
+      setActionLoading(true);
+      const res = await apiFetch<{ id: string }>("/api/interviews", {
+        method: "POST",
+        body: JSON.stringify({
+          applicationId,
+          roundType: interviewRoundType,
+          scheduledAt: new Date(interviewScheduledAt).toISOString(),
+        }),
+      });
+      setCreatedInterviewId(res.id);
+      setSchedulingAppId(null);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to schedule interview");
+    } finally {
+      setActionLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!loading && (!user || (user.role !== "EMPLOYER" && user.role !== "ADMIN"))) {
@@ -43,27 +63,37 @@ export default function EmployerDashboard() {
 
   const loadData = async () => {
     try {
-      const [resV, resA] = await Promise.all([
-        fetch("/api/vacancies"),
-        fetch("/api/applications"),
+      const [dV, dA, dP] = await Promise.all([
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        apiFetch<{ data?: any[] }>("/api/employers/me/vacancies").catch(() => ({ data: [] })),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        apiFetch<{ data?: any[] }>("/api/applications").catch(() => ({ data: [] })),
+        apiFetch<{ data?: Array<{ id: string; applicationId: string; status: string; employerJoiningConfirmed: boolean }> }>("/api/placements").catch(() => ({ data: [] })),
       ]);
-      if (resV.ok) {
-        const dV = await resV.json();
-        setVacancies(dV.vacancies || []);
-      }
-      if (resA.ok) {
-        const dA = await resA.json();
-        setApplications(dA.applications || []);
-      }
+      setVacancies(dV.data || []);
+      setApplications(dA.data || []);
+      setPlacements(dP.data || []);
     } catch (e) {
       console.error(e);
     }
   };
 
   useEffect(() => {
-    if (user && (user.role === "EMPLOYER" || user.role === "ADMIN")) {
-      loadData();
-    }
+    if (!user || (user.role !== "EMPLOYER" && user.role !== "ADMIN")) return;
+    let active = true;
+    Promise.all([
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      apiFetch<{ data?: any[] }>("/api/employers/me/vacancies").catch(() => ({ data: [] })),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      apiFetch<{ data?: any[] }>("/api/applications").catch(() => ({ data: [] })),
+    ]).then(([dV, dA]) => {
+      if (!active) return;
+      setVacancies(dV.data || []);
+      setApplications(dA.data || []);
+    });
+    return () => {
+      active = false;
+    };
   }, [user]);
 
   const handleSelectCandidate = async (applicationId: string) => {
@@ -71,28 +101,28 @@ export default function EmployerDashboard() {
     try {
       const monthly = parseFloat(offeredSalaryMonthly) || 35000;
       const ctcLPA = parseFloat(((monthly * 12) / 100000).toFixed(2));
-
-      const res = await fetch("/api/applications/status", {
+      const app = applications.find((a) => a.id === applicationId);
+      if (app && app.currentStatus !== "SELECTED") {
+        await apiFetch(`/api/applications/${applicationId}/transition`, {
+          method: "POST",
+          body: JSON.stringify({
+            to: "SELECTED",
+            comment: `Employer confirmed selection: ₹${monthly.toLocaleString("en-IN")}/- Per Month (₹${ctcLPA} LPA).`,
+          }),
+        });
+      }
+      await apiFetch(`/api/applications/${applicationId}/offer`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          applicationId,
-          toStatus: "SELECTED",
-          offeredSalaryMonthly: monthly,
           offeredCtcLPA: ctcLPA,
-          dateOfJoining: doj,
-          reason: `Employer confirmed selection: ₹${monthly.toLocaleString("en-IN")}/- Per Month (₹${ctcLPA} LPA). Formal offer released.`,
+          offeredSalaryMonthly: monthly,
+          dateOfJoining: new Date(doj).toISOString(),
         }),
       });
-      if (res.ok) {
-        setSelectingCandidateId(null);
-        await loadData();
-      } else {
-        const d = await res.json();
-        alert(d.error || "Failed to select candidate");
-      }
+      setSelectingCandidateId(null);
+      await loadData();
     } catch {
-      alert("Error confirming selection");
+      alert("Error releasing job offer");
     } finally {
       setActionLoading(false);
     }
@@ -100,23 +130,17 @@ export default function EmployerDashboard() {
 
   const handleConfirmJoining = async (applicationId: string) => {
     try {
-      const res = await fetch("/api/applications/status", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          applicationId,
-          toStatus: "JOINED",
-          reason: "Employer confirmed candidate joined on premises.",
-        }),
-      });
-      if (res.ok) {
-        await loadData();
-      } else {
-        const d = await res.json();
-        alert(d.error || "Failed to confirm joining");
+      const placement = placements.find((p) => p.applicationId === applicationId);
+      if (!placement) {
+        alert("No accepted placement found for this application yet.");
+        return;
       }
+      await apiFetch(`/api/placements/${placement.id}/confirm-joining`, {
+        method: "POST",
+      });
+      await loadData();
     } catch {
-      alert("Error confirming joining");
+      alert("Error confirming joining (cannot confirm before Date of Joining)");
     }
   };
 
@@ -285,6 +309,14 @@ export default function EmployerDashboard() {
 
                     {/* Employer Selection Actions */}
                     <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSchedulingAppId(schedulingAppId === app.id ? null : app.id)}
+                        className="px-3 py-2 rounded-xl border border-blue-200 hover:bg-blue-50 text-blue-700 text-xs font-semibold transition-all"
+                      >
+                        Schedule Interview
+                      </button>
+
                       {app.currentStatus !== "SELECTED" && app.currentStatus !== "JOINED" && (
                         <button
                           onClick={() => setSelectingCandidateId(app.id)}
@@ -311,6 +343,50 @@ export default function EmployerDashboard() {
                       )}
                     </div>
                   </div>
+
+                  {/* Interview Scheduler inline form */}
+                  {schedulingAppId === app.id && (
+                    <div className="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-xl flex flex-wrap items-end gap-3">
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-700 block mb-1">Round</label>
+                        <select
+                          value={interviewRoundType}
+                          onChange={(e) => setInterviewRoundType(e.target.value)}
+                          className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="HR_SCREENING">HR Screening</option>
+                          <option value="PRACTICAL_TEST">Practical Test</option>
+                          <option value="EMPLOYER_ROUND">Employer Round</option>
+                          <option value="FINAL">Final</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-700 block mb-1">Date & Time</label>
+                        <input
+                          type="datetime-local"
+                          value={interviewScheduledAt}
+                          onChange={(e) => setInterviewScheduledAt(e.target.value)}
+                          className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={actionLoading}
+                        onClick={() => void handleScheduleInterview(app.id)}
+                        className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+                      >
+                        Confirm Interview
+                      </button>
+                    </div>
+                  )}
+                  {createdInterviewId && (
+                    <div className="mt-2 text-xs text-blue-700">
+                      Interview scheduled:{" "}
+                      <Link href={`/interviews/${createdInterviewId}`} className="underline font-semibold">
+                        Open Room
+                      </Link>
+                    </div>
+                  )}
 
                   {/* Offer release modal / inline form */}
                   {selectingCandidateId === app.id && (

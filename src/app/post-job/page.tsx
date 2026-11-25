@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
+import { apiFetch } from '@/lib/api';
 import { 
   Building2, 
   PlusCircle, 
@@ -148,29 +149,45 @@ export default function PostJobPage() {
         .map((b) => b.trim())
         .filter(Boolean);
 
-      const response = await fetch('/api/jobs', {
+      const employmentType =
+        formData.jobType === 'Part-Time'
+          ? 'PART_TIME'
+          : formData.jobType === 'Contract'
+            ? 'CONTRACT'
+            : 'FULL_TIME';
+
+      const created = await apiFetch<{ id: string }>('/api/vacancies', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...formData,
-          experienceMin: Number(formData.experienceMin),
-          experienceMax: Number(formData.experienceMax),
-          salaryMinLPA: Number(formData.salaryMinLPA),
-          salaryMaxLPA: Number(formData.salaryMaxLPA),
+          jobTitle: formData.title,
+          category: formData.category,
+          state: 'Andhra Pradesh',
+          district: formData.city || 'Visakhapatnam',
+          cityArea: formData.location || formData.city || 'Main Office',
+          salaryMinLPA: Number(formData.salaryMinLPA) || 3,
+          salaryMaxLPA: Number(formData.salaryMaxLPA) || 5,
+          minExperienceYears: Number(formData.experienceMin) || 0,
+          maxExperienceYears: Number(formData.experienceMax) || 5,
+          requiredQualification: formData.qualifications[0],
+          accountingSkills: requirements.length > 0 ? requirements : ['Tally Prime', 'GST Filing'],
+          softwareRequirements: formData.software.length > 0 ? formData.software : ['Tally Prime'],
+          rawDescription:
+            formData.description.length >= 20
+              ? formData.description
+              : `${formData.description} — Practical accounting role for ${formData.category}.`,
           responsibilities,
-          requirements,
-          benefits,
+          employmentType,
         }),
       });
 
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to post job');
-      }
+      await apiFetch(`/api/vacancies/${created.id}/submit`, {
+        method: 'POST',
+        body: JSON.stringify({ comment: 'Submitted via Employer Post-Job form' }),
+      });
 
       setSuccess(true);
       setTimeout(() => {
-        router.push(`/jobs/${data.data.id}`);
+        router.push(`/jobs/${created.id}`);
       }, 1500);
     } catch (err: any) {
       setError(err.message || 'Something went wrong.');

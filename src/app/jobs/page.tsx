@@ -8,6 +8,8 @@ import JobCard from '@/components/JobCard';
 import FilterSidebar from '@/components/FilterSidebar';
 import ApplyModal from '@/components/ApplyModal';
 import { Job } from '@/types/job';
+import { apiFetch } from '@/lib/api';
+import { BackendVacancy, mapVacancyToJob } from '@/lib/vacancy-mapper';
 import { Search, MapPin, SlidersHorizontal, ArrowUpDown, X, Loader2 } from 'lucide-react';
 
 function JobsContent() {
@@ -48,26 +50,30 @@ function JobsContent() {
     try {
       const params = new URLSearchParams();
       if (searchQuery) params.append('q', searchQuery);
-      if (selectedQualification) params.append('qualification', selectedQualification);
       if (selectedSoftware) params.append('software', selectedSoftware);
       if (selectedCategory) params.append('category', selectedCategory);
-      if (selectedCity) params.append('city', selectedCity);
-      if (selectedWorkMode) params.append('workMode', selectedWorkMode);
-      if (selectedMinSalary) params.append('minSalary', selectedMinSalary);
+      if (selectedCity) params.append('district', selectedCity);
+      if (selectedMinSalary) params.append('salaryMin', selectedMinSalary);
 
-      const res = await fetch(`/api/jobs?${params.toString()}`);
-      const data = await res.json();
-      if (data.success) {
-        let list: Job[] = data.data;
-        if (sortBy === 'salary') {
-          list = [...list].sort((a, b) => b.salaryMaxLPA - a.salaryMaxLPA);
-        } else {
-          list = [...list].sort(
-            (a, b) => new Date(b.postedAt).getTime() - new Date(a.postedAt).getTime()
-          );
-        }
-        setJobs(list);
+      const payload = await apiFetch<{ data: BackendVacancy[] }>(
+        `/api/vacancies?${params.toString()}`,
+      );
+      let list: Job[] = (payload.data || []).map(mapVacancyToJob);
+      if (selectedQualification) {
+        list = list.filter((j) =>
+          j.qualifications.some((q) =>
+            q.toLowerCase().includes(selectedQualification.toLowerCase()),
+          ),
+        );
       }
+      if (sortBy === 'salary') {
+        list = [...list].sort((a, b) => b.salaryMaxLPA - a.salaryMaxLPA);
+      } else {
+        list = [...list].sort(
+          (a, b) => new Date(b.postedAt).getTime() - new Date(a.postedAt).getTime(),
+        );
+      }
+      setJobs(list);
     } catch (err) {
       console.error('Failed to load jobs:', err);
     } finally {

@@ -7,6 +7,8 @@ import Footer from '@/components/Footer';
 import JobCard from '@/components/JobCard';
 import ApplyModal from '@/components/ApplyModal';
 import { Job } from '@/types/job';
+import { apiFetch } from '@/lib/api';
+import { BackendVacancy, mapVacancyToJob } from '@/lib/vacancy-mapper';
 import { 
   Calculator, 
   Search, 
@@ -75,12 +77,9 @@ export default function HomePage() {
   const [activeJobForApply, setActiveJobForApply] = useState<Job | null>(null);
 
   useEffect(() => {
-    fetch('/api/jobs')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success) {
-          setFeaturedJobs(data.data.slice(0, 6));
-        }
+    apiFetch<{ data: BackendVacancy[] }>('/api/vacancies?limit=6')
+      .then((res) => {
+        setFeaturedJobs((res.data || []).slice(0, 6).map(mapVacancyToJob));
       })
       .catch((err) => console.error(err));
   }, []);

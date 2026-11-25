@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
+import { apiFetch } from "@/lib/api";
 import {
   Briefcase,
   Building2,
@@ -15,12 +16,57 @@ import {
   User,
   LogOut,
   ChevronDown,
+  Bell,
 } from "lucide-react";
+
+interface NavNotification {
+  id: string;
+  title: string;
+  message: string;
+  link?: string | null;
+  isRead: boolean;
+}
 
 export default function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [notifications, setNotifications] = useState<NavNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const { user, logout, loading } = useAuth();
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    apiFetch<{ data?: NavNotification[]; unreadCount?: number }>("/api/notifications")
+      .then((res) => {
+        if (!active) return;
+        setNotifications(res.data || []);
+        setUnreadCount(res.unreadCount ?? 0);
+      })
+      .catch(() => undefined);
+
+    const es = new EventSource("/api/notifications/stream", { withCredentials: true });
+    es.onmessage = (ev) => {
+      try {
+        const item = JSON.parse(ev.data) as NavNotification;
+        setNotifications((prev) => [item, ...prev].slice(0, 20));
+        setUnreadCount((c) => c + 1);
+      } catch {
+        // Ignore malformed SSE payload
+      }
+    };
+    return () => {
+      active = false;
+      es.close();
+    };
+  }, [user]);
+
+  const handleMarkAllRead = async () => {
+    await apiFetch("/api/notifications/readall", { method: "POST" }).catch(() => undefined);
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setUnreadCount(0);
+  };
 
   const getDashboardHref = () => {
     if (!user) return "/login";
@@ -118,6 +164,49 @@ export default function Navbar() {
                     Post Vacancy (Free)
                   </Link>
                 )}
+
+                {/* Notification Bell */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setBellOpen((o) => !o)}
+                    className="relative p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                    aria-label="Notifications"
+                  >
+                    <Bell className="w-4 h-4" />
+                    {unreadCount > 0 && (
+                      <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">
+                        {unreadCount}
+                      </span>
+                    )}
+                  </button>
+                  {bellOpen && (
+                    <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-lg border border-slate-200 p-3 z-50">
+                      <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                        <span className="text-xs font-bold text-slate-800">Notifications</span>
+                        <button
+                          type="button"
+                          onClick={() => void handleMarkAllRead()}
+                          className="text-[11px] font-semibold text-blue-600 hover:underline"
+                        >
+                          Mark all read
+                        </button>
+                      </div>
+                      <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 mt-1">
+                        {notifications.length === 0 ? (
+                          <p className="text-xs text-slate-400 py-4 text-center">No notifications</p>
+                        ) : (
+                          notifications.map((n) => (
+                            <div key={n.id} className={`py-2 text-xs ${n.isRead ? "opacity-60" : "font-medium"}`}>
+                              <div className="font-semibold text-slate-900">{n.title}</div>
+                              <div className="text-slate-600 text-[11px]">{n.message}</div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
 
                 <button
                   onClick={() => logout()}

@@ -1,40 +1,171 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { apiFetch, ApiError } from "@/lib/api";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import {
   UserCheck,
   Briefcase,
   Building2,
-  Clock,
   CheckCircle2,
   AlertCircle,
   Phone,
   Mail,
   MapPin,
   DollarSign,
-  Users,
-  Calendar,
   Lock,
   Unlock,
   ArrowRight,
-  TrendingUp,
 } from "lucide-react";
+
+interface HrVacancy {
+  id: string;
+  publicRef: string;
+  jobTitle: string;
+  district: string;
+  state: string;
+  salaryMinLPA: number;
+  salaryMaxLPA: number;
+  _count?: { applications?: number };
+  employer?: {
+    organizationName?: string;
+    tradeName?: string;
+    industry?: string;
+    contactPerson?: string;
+    contactPhone?: string;
+    contactEmail?: string;
+  };
+  employerContacts?: {
+    contactPerson?: string;
+    contactPhone?: string;
+    contactEmail?: string;
+  };
+}
+
+interface HrOffer {
+  id: string;
+  score: number;
+  expiresAt: string;
+  vacancy?: HrVacancy | null;
+}
+
+interface HrApplication {
+  id: string;
+  applicationNumber: string;
+  currentStatus: string;
+  applicant: {
+    fullName: string;
+    highestQualification: string;
+    totalExperienceYears: number;
+    tallyPrimeLevel: string;
+    gstKnowledgeLevel: string;
+  };
+}
 
 export default function HRDashboard() {
   const { user, loading } = useAuth();
   const router = useRouter();
 
   const [activeTab, setActiveTab] = useState<"available" | "active" | "candidates" | "commissions">("active");
-  const [availableVacancies, setAvailableVacancies] = useState<any[]>([]);
-  const [activeVacancies, setActiveVacancies] = useState<any[]>([]);
-  const [applications, setApplications] = useState<any[]>([]);
+  const [availableVacancies, setAvailableVacancies] = useState<HrVacancy[]>([]);
+  const [exclusiveOffers, setExclusiveOffers] = useState<HrOffer[]>([]);
+  const [activeVacancies, setActiveVacancies] = useState<HrVacancy[]>([]);
+  const [applications, setApplications] = useState<HrApplication[]>([]);
   const [actionLoading, setActionLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [progressVacancyId, setProgressVacancyId] = useState<string | null>(null);
+  const [progressType, setProgressType] = useState("EMPLOYER_CONTACTED");
+  const [progressNote, setProgressNote] = useState("");
+  const [schedulingAppId, setSchedulingAppId] = useState<string | null>(null);
+  const [interviewRoundType, setInterviewRoundType] = useState("HR_SCREENING");
+  const [interviewScheduledAt, setInterviewScheduledAt] = useState("2026-12-01T10:00");
+  const [scheduledInterviewId, setScheduledInterviewId] = useState<string | null>(null);
+  const [reviewAppId, setReviewAppId] = useState<string | null>(null);
+  const [gradeAttemptId, setGradeAttemptId] = useState("");
+  const [gradeQuestionId, setGradeQuestionId] = useState("");
+  const [gradeScore, setGradeScore] = useState("");
+  const [aiEvalId, setAiEvalId] = useState("");
+  const [commissionData, setCommissionData] = useState<{
+    data: Array<{ id: string; amountPaise: number; status: string; fundingSource: string; createdAt: string }>;
+    bankDetails: { bankAccountMasked: string | null; bankIfsc: string | null };
+    summary: { totalEarnedPaise: number; pendingPaise: number; paidPaise: number };
+  } | null>(null);
+
+  useEffect(() => {
+    if (!user || (user.role !== "HR_RECRUITER" && user.role !== "ADMIN")) return;
+    apiFetch<{
+      data: Array<{ id: string; amountPaise: number; status: string; fundingSource: string; createdAt: string }>;
+      bankDetails: { bankAccountMasked: string | null; bankIfsc: string | null };
+      summary: { totalEarnedPaise: number; pendingPaise: number; paidPaise: number };
+    }>("/api/hr/me/commissions")
+      .then((res) => setCommissionData(res))
+      .catch(() => undefined);
+  }, [user]);
+
+  const handleScheduleInterview = async (applicationId: string) => {
+    try {
+      setErrorBanner(null);
+      const res = await apiFetch<{ id: string }>("/api/interviews", {
+        method: "POST",
+        body: JSON.stringify({
+          applicationId,
+          roundType: interviewRoundType,
+          scheduledAt: new Date(interviewScheduledAt).toISOString(),
+        }),
+      });
+      setScheduledInterviewId(res.id);
+      setMessage("Interview room scheduled.");
+    } catch (err) {
+      setErrorBanner(err instanceof ApiError ? err.message : "Failed to schedule interview");
+    }
+  };
+
+  const handleManualGrade = async () => {
+    if (!gradeAttemptId || !gradeQuestionId || gradeScore === "") return;
+    try {
+      setErrorBanner(null);
+      await apiFetch(`/api/attempts/${gradeAttemptId}/manual-grade`, {
+        method: "POST",
+        body: JSON.stringify({
+          grades: [{ questionId: gradeQuestionId, score: Number(gradeScore) }],
+        }),
+      });
+      setMessage("Manual grade saved.");
+    } catch (err) {
+      setErrorBanner(err instanceof ApiError ? err.message : "Failed to save grade");
+    }
+  };
+
+  const handleTriggerAiEval = async () => {
+    if (!gradeAttemptId) return;
+    try {
+      setErrorBanner(null);
+      await apiFetch(`/api/attempts/${gradeAttemptId}/ai-evaluation`, {
+        method: "POST",
+      });
+      setMessage("AI evaluation queued.");
+    } catch (err) {
+      setErrorBanner(err instanceof ApiError ? err.message : "Failed to queue AI evaluation");
+    }
+  };
+
+  const handleReviewAiEval = async (approve: boolean) => {
+    if (!aiEvalId) return;
+    try {
+      setErrorBanner(null);
+      await apiFetch(`/api/ai-evaluations/${aiEvalId}/review`, {
+        method: "POST",
+        body: JSON.stringify({ approve }),
+      });
+      setMessage(approve ? "AI evaluation approved." : "AI evaluation rejected.");
+    } catch (err) {
+      setErrorBanner(err instanceof ApiError ? err.message : "Failed to review AI evaluation");
+    }
+  };
 
   useEffect(() => {
     if (!loading && (!user || (user.role !== "HR_RECRUITER" && user.role !== "ADMIN"))) {
@@ -44,71 +175,165 @@ export default function HRDashboard() {
 
   const loadData = async () => {
     try {
-      // 1. Fetch available vacancies (not yet allocated)
-      const resV = await fetch("/api/vacancies");
-      if (resV.ok) {
-        const data = await resV.json();
-        const all = data.vacancies || [];
-        setAvailableVacancies(all.filter((v: any) => !v.allocation || v.allocation.status !== "ACTIVE"));
-        setActiveVacancies(all.filter((v: any) => v.allocation && v.allocation.status === "ACTIVE"));
-      }
+      const [offersData, myVacanciesData, appsData] = await Promise.all([
+        apiFetch<{ eligibleVacancies?: HrVacancy[]; exclusiveOffers?: HrOffer[] }>("/api/hr/me/offers").catch(() => ({
+          eligibleVacancies: [],
+          exclusiveOffers: [],
+        })),
+        apiFetch<{ data?: HrVacancy[] }>("/api/hr/me/vacancies").catch(() => ({ data: [] })),
+        apiFetch<{ data?: HrApplication[] }>("/api/applications").catch(() => ({ data: [] })),
+      ]);
 
-      // 2. Fetch applications for assigned vacancies
-      const resA = await fetch("/api/applications");
-      if (resA.ok) {
-        const dataA = await resA.json();
-        setApplications(dataA.applications || []);
-      }
+      setAvailableVacancies(offersData.eligibleVacancies || []);
+      setExclusiveOffers(offersData.exclusiveOffers || []);
+      setActiveVacancies(myVacanciesData.data || []);
+      setApplications(appsData.data || []);
     } catch (e) {
       console.error(e);
     }
   };
 
   useEffect(() => {
-    if (user && (user.role === "HR_RECRUITER" || user.role === "ADMIN")) {
-      loadData();
-    }
+    if (!user || (user.role !== "HR_RECRUITER" && user.role !== "ADMIN")) return;
+    let active = true;
+    Promise.all([
+      apiFetch<{ eligibleVacancies?: HrVacancy[]; exclusiveOffers?: HrOffer[] }>("/api/hr/me/offers").catch(() => ({
+        eligibleVacancies: [],
+        exclusiveOffers: [],
+      })),
+      apiFetch<{ data?: HrVacancy[] }>("/api/hr/me/vacancies").catch(() => ({ data: [] })),
+      apiFetch<{ data?: HrApplication[] }>("/api/applications").catch(() => ({ data: [] })),
+    ]).then(([offersData, myVacanciesData, appsData]) => {
+      if (!active) return;
+      setAvailableVacancies(offersData.eligibleVacancies || []);
+      setExclusiveOffers(offersData.exclusiveOffers || []);
+      setActiveVacancies(myVacanciesData.data || []);
+      setApplications(appsData.data || []);
+    });
+    return () => {
+      active = false;
+    };
   }, [user]);
 
   const handleAcceptVacancy = async (vacancyId: string) => {
     setActionLoading(true);
     setMessage(null);
+    setErrorBanner(null);
     try {
-      const res = await fetch("/api/vacancies/allocate", {
+      const idempotencyKey = crypto.randomUUID();
+
+      const data = await apiFetch<{ message?: string }>(`/api/vacancies/${vacancyId}/accept`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ vacancyId }),
+        headers: { "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify({}),
       });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setMessage("Vacancy claimed successfully! Employer contact details unlocked.");
-        await loadData();
-        setActiveTab("active");
-      } else {
-        alert(data.error || "Failed to claim vacancy");
-      }
-    } catch {
-      alert("Error claiming vacancy");
+      setMessage(data.message || "Vacancy claimed successfully! Employer contact details unlocked.");
+      await loadData();
+      setActiveTab("active");
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : "Failed to claim vacancy";
+      setErrorBanner(msg);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleReleaseVacancy = async (vacancyId: string) => {
+    setActionLoading(true);
+    setMessage(null);
+    setErrorBanner(null);
+    try {
+      await apiFetch(`/api/vacancies/${vacancyId}/release`, {
+        method: "POST",
+        body: JSON.stringify({ reason: "Released from HR desk" }),
+      });
+      setMessage("Vacancy released back to the pool.");
+      await loadData();
+    } catch (err) {
+      setErrorBanner(err instanceof ApiError ? err.message : "Failed to release vacancy");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleLogProgress = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!progressVacancyId) return;
+    setActionLoading(true);
+    setErrorBanner(null);
+    setMessage(null);
+    try {
+      await apiFetch(`/api/vacancies/${progressVacancyId}/progress`, {
+        method: "POST",
+        body: JSON.stringify({ type: progressType, note: progressNote }),
+      });
+      setProgressVacancyId(null);
+      setProgressNote("");
+      setMessage("Recruitment progress logged and SLA timer updated.");
+      await loadData();
+    } catch (err) {
+      setErrorBanner(err instanceof ApiError ? err.message : "Failed to log progress");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleRespondOffer = async (offerId: string, action: "accept" | "decline") => {
+    setActionLoading(true);
+    setErrorBanner(null);
+    setMessage(null);
+    try {
+      await apiFetch(`/api/allocation-offers/${offerId}/${action}`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      setMessage(
+        action === "accept"
+          ? "Fair-queue offer accepted! Employer contact details unlocked."
+          : "Offer declined.",
+      );
+      await loadData();
+      if (action === "accept") setActiveTab("active");
+    } catch (err) {
+      setErrorBanner(err instanceof ApiError ? err.message : `Failed to ${action} offer`);
     } finally {
       setActionLoading(false);
     }
   };
 
   const handleUpdateStatus = async (applicationId: string, toStatus: string) => {
+    setErrorBanner(null);
     try {
-      const res = await fetch("/api/applications/status", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ applicationId, toStatus }),
-      });
-      if (res.ok) {
-        await loadData();
+      if (toStatus === "EMPLOYER_SHORTLISTED") {
+        await apiFetch(`/api/applications/${applicationId}/screening`, {
+          method: "POST",
+          body: JSON.stringify({
+            outcome: "PASS",
+            notes: "Screened by HR recruiter and verified practical accounting skills.",
+            skillsVerified: ["Tally Prime", "GST"],
+          }),
+        });
+        await apiFetch(`/api/applications/${applicationId}/transition`, {
+          method: "POST",
+          body: JSON.stringify({ to: "INTERVIEW_COMPLETED", comment: "Screening passed" }),
+        }).catch(() => undefined);
+        await apiFetch(`/api/applications/${applicationId}/transition`, {
+          method: "POST",
+          body: JSON.stringify({ to: "EMPLOYER_SHORTLISTED", comment: "Submitted to employer" }),
+        });
+        await apiFetch(`/api/applications/${applicationId}/share`, {
+          method: "POST",
+          body: JSON.stringify({}),
+        });
       } else {
-        const d = await res.json();
-        alert(d.error || "Failed to update status");
+        await apiFetch(`/api/applications/${applicationId}/transition`, {
+          method: "POST",
+          body: JSON.stringify({ to: toStatus, comment: `Transitioned to ${toStatus}` }),
+        });
       }
-    } catch {
-      alert("Status update error");
+      await loadData();
+    } catch (err) {
+      setErrorBanner(err instanceof ApiError ? err.message : "Status update error");
     }
   };
 
@@ -179,6 +404,13 @@ export default function HRDashboard() {
           </div>
         )}
 
+        {errorBanner && (
+          <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-red-600" />
+            {errorBanner}
+          </div>
+        )}
+
         {/* Navigation Tabs */}
         <div className="flex border-b border-slate-200 mb-6 gap-8">
           <button
@@ -200,7 +432,7 @@ export default function HRDashboard() {
                 : "text-slate-500 hover:text-slate-800"
             }`}
           >
-            Available to Claim ({availableVacancies.length})
+            Available to Claim ({availableVacancies.length + exclusiveOffers.length})
           </button>
 
           <button
@@ -265,7 +497,7 @@ export default function HRDashboard() {
                       <p className="text-xs text-slate-500 flex items-center gap-3 mt-1">
                         <span className="flex items-center gap-1 font-semibold text-slate-700">
                           <Building2 className="w-3.5 h-3.5 text-purple-600" />
-                          {vac.employer.organizationName || vac.employer.tradeName}
+                          {vac.employer?.organizationName || vac.employer?.tradeName || "Verified Employer"}
                         </span>
                         <span>•</span>
                         <span className="flex items-center gap-1">
@@ -296,24 +528,107 @@ export default function HRDashboard() {
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-slate-700">
                       <div>
                         <span className="text-slate-400 block text-[10px]">Contact Person:</span>
-                        <span className="font-semibold text-slate-900">{vac.employer.contactPerson || "Srinivasa Rao"}</span>
+                        <span className="font-semibold text-slate-900">
+                          {vac.employerContacts?.contactPerson || vac.employer?.contactPerson || "Protected"}
+                        </span>
                       </div>
                       <div>
                         <span className="text-slate-400 block text-[10px]">Direct Phone:</span>
                         <span className="font-semibold text-slate-900 flex items-center gap-1">
-                          <Phone className="w-3 h-3 text-purple-600" /> {vac.employer.contactPhone || "9848022222"}
+                          <Phone className="w-3 h-3 text-purple-600" />{" "}
+                          {vac.employerContacts?.contactPhone || vac.employer?.contactPhone || "Protected"}
                         </span>
                       </div>
                       <div>
                         <span className="text-slate-400 block text-[10px]">Email:</span>
                         <span className="font-semibold text-slate-900 flex items-center gap-1">
-                          <Mail className="w-3 h-3 text-purple-600" /> {vac.employer.contactEmail || "hr@srikrishnamfg.com"}
+                          <Mail className="w-3 h-3 text-purple-600" />{" "}
+                          {vac.employerContacts?.contactEmail || vac.employer?.contactEmail || "Protected"}
                         </span>
                       </div>
+                    </div>
+
+                    <div className="mt-4 pt-3 border-t border-purple-100 flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProgressVacancyId(vac.id);
+                          setProgressType("EMPLOYER_CONTACTED");
+                          setProgressNote("");
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold"
+                      >
+                        Log Progress
+                      </button>
+                      <button
+                        type="button"
+                        disabled={actionLoading}
+                        onClick={() => handleReleaseVacancy(vac.id)}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold"
+                      >
+                        Release
+                      </button>
                     </div>
                   </div>
                 </div>
               ))
+            )}
+
+            {progressVacancyId && (
+              <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+                <form
+                  onSubmit={handleLogProgress}
+                  className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-4 shadow-xl"
+                >
+                  <h4 className="text-base font-bold text-slate-900">Log Recruitment Progress</h4>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Progress Milestone
+                    </label>
+                    <select
+                      value={progressType}
+                      onChange={(e) => setProgressType(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    >
+                      <option value="EMPLOYER_CONTACTED">Employer Contacted</option>
+                      <option value="REQUIREMENTS_CONFIRMED">Requirements Confirmed (Activate Claim)</option>
+                      <option value="CANDIDATE_CONTACTED">Candidate Contacted</option>
+                      <option value="CANDIDATE_SCREENED">Candidate Screened</option>
+                      <option value="INTERVIEW_SCHEDULED">Interview Scheduled</option>
+                      <option value="EMPLOYER_FEEDBACK_RECORDED">Employer Feedback Recorded</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Notes (min 20 chars for contact/confirmation events)
+                    </label>
+                    <textarea
+                      required
+                      rows={3}
+                      value={progressNote}
+                      onChange={(e) => setProgressNote(e.target.value)}
+                      placeholder="Summarize call outcome, confirmed salary/software requirements..."
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setProgressVacancyId(null)}
+                      className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={actionLoading}
+                      className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold disabled:opacity-50"
+                    >
+                      {actionLoading ? "Saving..." : "Save Progress"}
+                    </button>
+                  </div>
+                </form>
+              </div>
             )}
           </div>
         )}
@@ -321,7 +636,51 @@ export default function HRDashboard() {
         {/* TAB 2: AVAILABLE VACANCIES */}
         {activeTab === "available" && (
           <div className="space-y-4">
-            {availableVacancies.length === 0 ? (
+            {exclusiveOffers.length > 0 && (
+              <div className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-purple-700">
+                  Exclusive Fair-Queue Offers (6-Hour Window)
+                </h3>
+                {exclusiveOffers.map((offer) => (
+                  <div
+                    key={offer.id}
+                    className="bg-purple-50 border border-purple-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  >
+                    <div>
+                      <span className="text-xs font-mono font-semibold text-purple-700">
+                        {offer.vacancy?.publicRef || "FAIR-QUEUE"}
+                      </span>
+                      <h4 className="text-base font-bold text-slate-900 mt-0.5">
+                        {offer.vacancy?.jobTitle || "Assigned Accountant Vacancy"}
+                      </h4>
+                      <p className="text-xs text-slate-600 mt-1">
+                        {offer.vacancy?.district}, {offer.vacancy?.state} • Score: {offer.score}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={actionLoading}
+                        onClick={() => handleRespondOffer(offer.id, "accept")}
+                        className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold"
+                      >
+                        Accept Offer
+                      </button>
+                      <button
+                        type="button"
+                        disabled={actionLoading}
+                        onClick={() => handleRespondOffer(offer.id, "decline")}
+                        className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-semibold"
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {availableVacancies.length === 0 && exclusiveOffers.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-500 text-sm">
                 No unclaimed vacancies at this moment. You will receive notifications as new employers post.
               </div>
@@ -335,7 +694,7 @@ export default function HRDashboard() {
                     <span className="text-xs font-mono font-semibold text-slate-400">{vac.publicRef}</span>
                     <h3 className="text-base font-bold text-slate-900 mt-0.5">{vac.jobTitle}</h3>
                     <p className="text-xs text-slate-500 mt-1">
-                      {vac.employer.industry} • {vac.district}, {vac.state} • ₹{vac.salaryMinLPA} - {vac.salaryMaxLPA} LPA
+                      {vac.employer?.industry || "Accounting"} • {vac.district}, {vac.state} • ₹{vac.salaryMinLPA} - {vac.salaryMaxLPA} LPA
                     </p>
                     <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
                       <Lock className="w-3 h-3 text-slate-400" />
@@ -391,12 +750,20 @@ export default function HRDashboard() {
                     </div>
 
                     {/* Stage Advancer */}
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
-                        onClick={() => handleUpdateStatus(app.id, "INTERVIEW_SCHEDULED")}
+                        type="button"
+                        onClick={() => setSchedulingAppId(schedulingAppId === app.id ? null : app.id)}
                         className="px-3 py-1.5 rounded-lg border border-purple-200 hover:bg-purple-50 text-purple-700 text-xs font-semibold transition-colors"
                       >
                         Schedule Interview
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReviewAppId(reviewAppId === app.id ? null : app.id)}
+                        className="px-3 py-1.5 rounded-lg border border-blue-200 hover:bg-blue-50 text-blue-700 text-xs font-semibold transition-colors"
+                      >
+                        Grade & AI Review
                       </button>
                       <button
                         onClick={() => handleUpdateStatus(app.id, "EMPLOYER_SHORTLISTED")}
@@ -406,6 +773,114 @@ export default function HRDashboard() {
                       </button>
                     </div>
                   </div>
+
+                  {schedulingAppId === app.id && (
+                    <div className="mt-4 p-4 bg-purple-50 border border-purple-200 rounded-xl flex flex-wrap items-end gap-3">
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-700 block mb-1">Round</label>
+                        <select
+                          value={interviewRoundType}
+                          onChange={(e) => setInterviewRoundType(e.target.value)}
+                          className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="HR_SCREENING">HR Screening</option>
+                          <option value="PRACTICAL_TEST">Practical Test</option>
+                          <option value="EMPLOYER_ROUND">Employer Round</option>
+                          <option value="FINAL">Final</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-slate-700 block mb-1">Scheduled At</label>
+                        <input
+                          type="datetime-local"
+                          value={interviewScheduledAt}
+                          onChange={(e) => setInterviewScheduledAt(e.target.value)}
+                          className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleScheduleInterview(app.id)}
+                        className="px-3.5 py-1.5 rounded-lg bg-purple-600 text-white text-xs font-semibold hover:bg-purple-700"
+                      >
+                        Create Room
+                      </button>
+                      {scheduledInterviewId && (
+                        <a
+                          href={`/interviews/${scheduledInterviewId}`}
+                          className="text-xs font-semibold text-purple-800 underline"
+                        >
+                          Join / Share Room
+                        </a>
+                      )}
+                    </div>
+                  )}
+
+                  {reviewAppId === app.id && (
+                    <div className="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-xl space-y-3">
+                      <div className="text-xs font-bold text-blue-950">Manual Grading & AI Evaluation Review</div>
+                      <div className="flex flex-wrap items-end gap-2">
+                        <input
+                          type="text"
+                          value={gradeAttemptId}
+                          onChange={(e) => setGradeAttemptId(e.target.value)}
+                          placeholder="Attempt ID"
+                          className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={gradeQuestionId}
+                          onChange={(e) => setGradeQuestionId(e.target.value)}
+                          placeholder="Question ID"
+                          className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          type="number"
+                          value={gradeScore}
+                          onChange={(e) => setGradeScore(e.target.value)}
+                          placeholder="Score"
+                          className="w-20 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleManualGrade()}
+                          className="px-3 py-1.5 rounded-lg bg-slate-800 text-white text-xs font-semibold"
+                        >
+                          Save Grade
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleTriggerAiEval()}
+                          className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold"
+                        >
+                          Run AI Eval
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          value={aiEvalId}
+                          onChange={(e) => setAiEvalId(e.target.value)}
+                          placeholder="AI Evaluation ID"
+                          className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleReviewAiEval(true)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
+                        >
+                          Approve AI Draft
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleReviewAiEval(false)}
+                          className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold"
+                        >
+                          Reject AI Draft
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))
             )}
@@ -419,55 +894,41 @@ export default function HRDashboard() {
               <div>
                 <h3 className="text-lg font-bold text-slate-900">Placement Commission Ledger</h3>
                 <p className="text-xs text-slate-500 mt-1">
-                  Commission earned per verified hire (subject to 7-day retention verification)
+                  Bank: {commissionData?.bankDetails.bankAccountMasked ?? "Not set"} • IFSC: {commissionData?.bankDetails.bankIfsc ?? "—"}
                 </p>
               </div>
               <div className="text-right">
                 <span className="text-xs text-slate-400 block">Total Earned</span>
-                <span className="text-2xl font-bold text-emerald-600">₹1,500</span>
+                <span className="text-2xl font-bold text-emerald-600">
+                  ₹{Math.round((commissionData?.summary.totalEarnedPaise ?? 0) / 100)}
+                </span>
               </div>
             </div>
 
-            <div className="divide-y divide-slate-100 text-xs">
-              <div className="py-3 flex items-center justify-between">
-                <div>
-                  <div className="font-semibold text-slate-900">Senior Accountant Placement</div>
-                  <div className="text-slate-500 text-[11px]">Sri Krishna Agro • Joined Nov 2026</div>
-                </div>
-                <div className="text-right">
-                  <span className="font-bold text-emerald-600 block">₹500.00</span>
-                  <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-semibold">
-                    Approved & Paid
-                  </span>
-                </div>
+            {!commissionData || commissionData.data.length === 0 ? (
+              <p className="text-xs text-slate-500 py-6 text-center">No commissions recorded yet.</p>
+            ) : (
+              <div className="divide-y divide-slate-100 text-xs">
+                {commissionData.data.map((c) => (
+                  <div key={c.id} className="py-3 flex items-center justify-between">
+                    <div>
+                      <div className="font-semibold text-slate-900">Verified Placement Commission</div>
+                      <div className="text-slate-500 text-[11px]">
+                        {c.fundingSource} • {new Date(c.createdAt).toLocaleDateString()}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <span className="font-bold text-emerald-600 block">
+                        ₹{(c.amountPaise / 100).toFixed(2)}
+                      </span>
+                      <span className="text-[10px] text-slate-700 bg-slate-100 px-2 py-0.5 rounded-full font-semibold">
+                        {c.status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
               </div>
-
-              <div className="py-3 flex items-center justify-between">
-                <div>
-                  <div className="font-semibold text-slate-900">GST Specialist Placement</div>
-                  <div className="text-slate-500 text-[11px]">Deccan Logistics • Joined Nov 2026</div>
-                </div>
-                <div className="text-right">
-                  <span className="font-bold text-emerald-600 block">₹500.00</span>
-                  <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-semibold">
-                    Approved & Paid
-                  </span>
-                </div>
-              </div>
-
-              <div className="py-3 flex items-center justify-between">
-                <div>
-                  <div className="font-semibold text-slate-900">Junior Billing Executive</div>
-                  <div className="text-slate-500 text-[11px]">Coastal Logistics • In 7-Day Cooling Window</div>
-                </div>
-                <div className="text-right">
-                  <span className="font-bold text-amber-600 block">₹500.00</span>
-                  <span className="text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full font-semibold">
-                    Pending Cooling (4 days left)
-                  </span>
-                </div>
-              </div>
-            </div>
+            )}
           </div>
         )}
       </main>
