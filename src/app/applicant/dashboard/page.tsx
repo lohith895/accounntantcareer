@@ -47,6 +47,9 @@ export default function ApplicantDashboard() {
   const [placements, setPlacements] = useState<
     Array<{ id: string; status: string; dateOfJoining: string; candidateJoiningConfirmed: boolean }>
   >([]);
+  const [interviews, setInterviews] = useState<
+    Array<{ id: string; applicationId: string; roundType: string; scheduledAt: string; status: string }>
+  >([]);
   const [payingFee, setPayingFee] = useState(false);
   const [, setPaymentSuccess] = useState(false);
 
@@ -94,6 +97,9 @@ export default function ApplicantDashboard() {
         .catch((e) => console.error(e));
       apiFetch<{ data?: Array<{ id: string; status: string; dateOfJoining: string; candidateJoiningConfirmed: boolean }> }>("/api/placements")
         .then((res) => setPlacements(res.data || []))
+        .catch((e) => console.error(e));
+      apiFetch<{ data?: Array<{ id: string; applicationId: string; roundType: string; scheduledAt: string; status: string }> }>("/api/interviews")
+        .then((res) => setInterviews(res.data || []))
         .catch((e) => console.error(e));
     }
   }, [user]);
@@ -357,6 +363,27 @@ export default function ApplicantDashboard() {
               </div>
             ))}
 
+            {interviews
+              .filter((iv) => iv.status === "SCHEDULED")
+              .map((iv) => (
+                <div key={iv.id} className="bg-purple-50 border border-purple-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase text-purple-800">
+                      Scheduled Video Interview ({iv.roundType})
+                    </span>
+                    <div className="text-xs text-slate-700 mt-0.5">
+                      Scheduled for: {new Date(iv.scheduledAt).toLocaleString()}
+                    </div>
+                  </div>
+                  <Link
+                    href={`/interviews/${iv.id}`}
+                    className="px-4 py-2 rounded-xl bg-purple-600 text-white text-xs font-semibold hover:bg-purple-700 shrink-0 text-center"
+                  >
+                    Join Interview Room
+                  </Link>
+                </div>
+              ))}
+
             {placements.map((pl) => (
               <div key={pl.id} className="bg-blue-50 border border-blue-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
@@ -408,18 +435,18 @@ export default function ApplicantDashboard() {
                           {app.currentStatus}
                         </span>
                       </div>
-                      <h3 className="text-lg font-bold text-slate-900 mt-1">{app.vacancy.jobTitle}</h3>
+                      <h3 className="text-lg font-bold text-slate-900 mt-1">{app.vacancy?.jobTitle ?? "Accounting Role"}</h3>
                       <p className="text-xs text-slate-500 flex items-center gap-3 mt-1">
                         <span className="flex items-center gap-1">
                           <Building2 className="w-3.5 h-3.5 text-slate-400" />
-                          {app.vacancy.employer.tradeName || app.vacancy.employer.industry}
+                          {app.vacancy?.employer?.tradeName || app.vacancy?.employer?.industry || "Verified Employer"}
                         </span>
                         <span className="flex items-center gap-1">
                           <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                          {app.vacancy.district}, {app.vacancy.state}
+                          {app.vacancy?.district ?? "AP & TS"}{app.vacancy?.state ? `, ${app.vacancy.state}` : ""}
                         </span>
                         <span>
-                          ₹{app.vacancy.salaryMinLPA} - {app.vacancy.salaryMaxLPA} LPA
+                          ₹{app.vacancy?.salaryMinLPA ?? 0} - {app.vacancy?.salaryMaxLPA ?? 0} LPA
                         </span>
                       </p>
                     </div>

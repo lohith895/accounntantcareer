@@ -10,12 +10,10 @@ import {
   PlusCircle,
   Menu,
   X,
-  FileSpreadsheet,
   UserCheck,
   ShieldCheck,
   User,
   LogOut,
-  ChevronDown,
   Bell,
 } from "lucide-react";
 
@@ -29,7 +27,6 @@ interface NavNotification {
 
 export default function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [notifications, setNotifications] = useState<NavNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -49,7 +46,8 @@ export default function Navbar() {
     const es = new EventSource("/api/notifications/stream", { withCredentials: true });
     es.onmessage = (ev) => {
       try {
-        const item = JSON.parse(ev.data) as NavNotification;
+        const item = JSON.parse(ev.data) as NavNotification & { heartbeat?: boolean };
+        if (item.heartbeat || !item.id) return;
         setNotifications((prev) => [item, ...prev].slice(0, 20));
         setUnreadCount((c) => c + 1);
       } catch {
@@ -196,12 +194,27 @@ export default function Navbar() {
                         {notifications.length === 0 ? (
                           <p className="text-xs text-slate-400 py-4 text-center">No notifications</p>
                         ) : (
-                          notifications.map((n) => (
-                            <div key={n.id} className={`py-2 text-xs ${n.isRead ? "opacity-60" : "font-medium"}`}>
-                              <div className="font-semibold text-slate-900">{n.title}</div>
-                              <div className="text-slate-600 text-[11px]">{n.message}</div>
-                            </div>
-                          ))
+                          notifications.map((n) =>
+                            n.link ? (
+                              <Link
+                                key={n.id}
+                                href={n.link}
+                                onClick={() => setBellOpen(false)}
+                                className={`block py-2 text-xs hover:bg-slate-50 rounded px-1 ${n.isRead ? "opacity-60" : "font-medium"}`}
+                              >
+                                <div className="font-semibold text-slate-900 flex items-center justify-between gap-2">
+                                  <span>{n.title}</span>
+                                  <span className="text-[10px] text-blue-600 font-semibold shrink-0">Open →</span>
+                                </div>
+                                <div className="text-slate-600 text-[11px]">{n.message}</div>
+                              </Link>
+                            ) : (
+                              <div key={n.id} className={`py-2 text-xs ${n.isRead ? "opacity-60" : "font-medium"}`}>
+                                <div className="font-semibold text-slate-900">{n.title}</div>
+                                <div className="text-slate-600 text-[11px]">{n.message}</div>
+                              </div>
+                            ),
+                          )
                         )}
                       </div>
                     </div>

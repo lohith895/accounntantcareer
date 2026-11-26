@@ -136,7 +136,7 @@ export default function LoginPage() {
 
               <button
                 type="button"
-                onClick={() => fillQuickLogin("hr@srikrishnamfg.com")}
+                onClick={() => fillQuickLogin("srinivas.employer@example.com")}
                 className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-700 hover:border-blue-500 text-slate-300 hover:text-white flex items-center gap-2 transition-all text-left"
               >
                 <Building2 className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -148,7 +148,7 @@ export default function LoginPage() {
 
               <button
                 type="button"
-                onClick={() => fillQuickLogin("ramesh.recruiter@gmail.com")}
+                onClick={() => fillQuickLogin("ramesh.hr@example.com")}
                 className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-700 hover:border-blue-500 text-slate-300 hover:text-white flex items-center gap-2 transition-all text-left"
               >
                 <UserCheck className="w-4 h-4 text-purple-400 shrink-0" />
@@ -160,7 +160,7 @@ export default function LoginPage() {
 
               <button
                 type="button"
-                onClick={() => fillQuickLogin("anil.accountant@gmail.com")}
+                onClick={() => fillQuickLogin("anil.applicant@example.com")}
                 className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-700 hover:border-blue-500 text-slate-300 hover:text-white flex items-center gap-2 transition-all text-left"
               >
                 <User className="w-4 h-4 text-blue-400 shrink-0" />

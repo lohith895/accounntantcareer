@@ -180,6 +180,13 @@ export default function PostJobPage() {
         }),
       });
 
+      await apiFetch(`/api/vacancies/${created.id}/enhance-description`, {
+        method: 'POST',
+        body: JSON.stringify({
+          guidance: 'Polish grammar and structure clearly from description, responsibilities, and candidate profile.',
+        }),
+      }).catch(() => undefined);
+
       await apiFetch(`/api/vacancies/${created.id}/submit`, {
         method: 'POST',
         body: JSON.stringify({ comment: 'Submitted via Employer Post-Job form' }),
@@ -189,8 +196,8 @@ export default function PostJobPage() {
       setTimeout(() => {
         router.push(`/jobs/${created.id}`);
       }, 1500);
-    } catch (err: any) {
-      setError(err.message || 'Something went wrong.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
     } finally {
       setLoading(false);
     }

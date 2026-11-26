@@ -24,6 +24,7 @@ export interface BackendVacancy {
   accountingSkills?: string[];
   softwareRequirements?: string[];
   rawDescription: string;
+  enhancedAiDescription?: string | null;
   responsibilities?: string[];
   workingHours?: string;
   weeklyHolidays?: string;
@@ -103,7 +104,7 @@ export function mapVacancyToJob(v: BackendVacancy): Job {
     featured: true,
     urgentHiring: v.joiningRequirement === "IMMEDIATE",
     postedAt: v.publishedAt || v.createdAt || new Date().toISOString(),
-    description: v.rawDescription,
+    description: v.enhancedAiDescription || v.rawDescription,
     responsibilities: v.responsibilities ?? [],
     requirements: v.accountingSkills ?? [],
     benefits: [

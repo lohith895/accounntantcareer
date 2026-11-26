@@ -94,6 +94,29 @@ export default function HRDashboard() {
     bankDetails: { bankAccountMasked: string | null; bankIfsc: string | null };
     summary: { totalEarnedPaise: number; pendingPaise: number; paidPaise: number };
   } | null>(null);
+  const [interviews, setInterviews] = useState<
+    Array<{
+      id: string;
+      applicationId: string;
+      roundType: string;
+      scheduledAt: string;
+      status: string;
+      proctoringEvents?: Array<{ type: string; detail?: string; at: string }>;
+      aiInterviewReport?: {
+        authenticityVerdict: "OWN_WORDS" | "MIXED" | "LIKELY_AI_ASSISTED";
+        aiProbabilityPercent: number;
+        communicationScore: number;
+        technicalDepthScore: number;
+        strengths: string[];
+        concerns: string[];
+        detailedSummary: string;
+        questionBreakdown: Array<{ topic: string; assessment: string; originalityNote: string }>;
+        proctoringTabSwitches?: number;
+        generatedAt: string;
+      } | null;
+    }>
+  >([]);
+  const [generatingReportId, setGeneratingReportId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user || (user.role !== "HR_RECRUITER" && user.role !== "ADMIN")) return;
@@ -104,7 +127,25 @@ export default function HRDashboard() {
     }>("/api/hr/me/commissions")
       .then((res) => setCommissionData(res))
       .catch(() => undefined);
+    apiFetch<{ data?: typeof interviews }>("/api/interviews")
+      .then((res) => setInterviews(res.data || []))
+      .catch(() => undefined);
   }, [user]);
+
+  const handleGenerateAiInterviewReport = async (interviewId: string) => {
+    try {
+      setGeneratingReportId(interviewId);
+      setErrorBanner(null);
+      await apiFetch(`/api/interviews/${interviewId}/ai-report`, { method: "POST" });
+      const res = await apiFetch<{ data?: typeof interviews }>("/api/interviews");
+      setInterviews(res.data || []);
+      setMessage("Detailed AI interview report generated.");
+    } catch (err) {
+      setErrorBanner(err instanceof ApiError ? err.message : "Failed to generate AI interview report");
+    } finally {
+      setGeneratingReportId(null);
+    }
+  };
 
   const handleScheduleInterview = async (applicationId: string) => {
     try {
@@ -881,6 +922,126 @@ export default function HRDashboard() {
                       </div>
                     </div>
                   )}
+
+                  {/* Detailed AI Interview Authenticity & Performance Report */}
+                  {interviews
+                    .filter((iv) => iv.applicationId === app.id)
+                    .map((iv) => {
+                      const rep = iv.aiInterviewReport;
+                      const switches = iv.proctoringEvents?.length ?? rep?.proctoringTabSwitches ?? 0;
+                      const verdictBadge =
+                        rep?.authenticityVerdict === "OWN_WORDS"
+                          ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                          : rep?.authenticityVerdict === "LIKELY_AI_ASSISTED"
+                            ? "bg-rose-100 text-rose-800 border-rose-200"
+                            : "bg-amber-100 text-amber-800 border-amber-200";
+                      return (
+                        <div key={iv.id} className="mt-4 p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                              <span>Interview Report ({iv.roundType})</span>
+                              <span className="text-[11px] font-normal text-slate-500">
+                                {new Date(iv.scheduledAt).toLocaleString()}
+                              </span>
+                              <span
+                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                                  switches > 0
+                                    ? "bg-rose-50 text-rose-700 border-rose-200"
+                                    : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                }`}
+                              >
+                                {switches === 0 ? "0 Tab Switches" : `${switches} Tab Switch Alert(s)`}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <a
+                                href={`/interviews/${iv.id}`}
+                                className="px-3 py-1 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-100"
+                              >
+                                Open Room
+                              </a>
+                              <button
+                                type="button"
+                                disabled={generatingReportId === iv.id}
+                                onClick={() => void handleGenerateAiInterviewReport(iv.id)}
+                                className="px-3 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-xs font-semibold"
+                              >
+                                {generatingReportId === iv.id
+                                  ? "Analyzing..."
+                                  : rep
+                                    ? "Refresh AI Report"
+                                    : "Generate AI Report"}
+                              </button>
+                            </div>
+                          </div>
+
+                          {rep && (
+                            <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 text-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <span className={`px-2.5 py-0.5 rounded-full font-bold border ${verdictBadge}`}>
+                                    {rep.authenticityVerdict === "OWN_WORDS"
+                                      ? "Spoke in Own Words"
+                                      : rep.authenticityVerdict === "LIKELY_AI_ASSISTED"
+                                        ? "Likely AI-Assisted"
+                                        : "Mixed / Uncertain"}
+                                  </span>
+                                  <span className="text-slate-600 font-semibold">
+                                    AI Likelihood: {rep.aiProbabilityPercent}%
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-3 font-semibold text-slate-700">
+                                  <span>Communication: {rep.communicationScore}/10</span>
+                                  <span>Technical Depth: {rep.technicalDepthScore}/10</span>
+                                </div>
+                              </div>
+
+                              <p className="text-slate-700 leading-relaxed">{rep.detailedSummary}</p>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-100">
+                                  <div className="font-bold text-emerald-900 mb-1">Strengths</div>
+                                  <ul className="list-disc pl-4 space-y-0.5 text-emerald-800">
+                                    {rep.strengths.map((s, i) => (
+                                      <li key={i}>{s}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                                <div className="p-3 rounded-lg bg-rose-50/70 border border-rose-100">
+                                  <div className="font-bold text-rose-900 mb-1">Concerns & Proctoring</div>
+                                  {rep.concerns.length === 0 ? (
+                                    <p className="text-rose-700">No concerns flagged.</p>
+                                  ) : (
+                                    <ul className="list-disc pl-4 space-y-0.5 text-rose-800">
+                                      {rep.concerns.map((c, i) => (
+                                        <li key={i}>{c}</li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </div>
+                              </div>
+
+                              {rep.questionBreakdown.length > 0 && (
+                                <div className="space-y-1.5">
+                                  <div className="font-bold text-slate-800">How Candidate Answered (Breakdown)</div>
+                                  <div className="divide-y divide-slate-100 border border-slate-100 rounded-lg">
+                                    {rep.questionBreakdown.map((qb, idx) => (
+                                      <div key={idx} className="p-2.5">
+                                        <div className="font-semibold text-slate-900">{qb.topic}</div>
+                                        <div className="text-slate-600">{qb.assessment}</div>
+                                        <div className="text-[11px] text-purple-700 mt-0.5">
+                                          Originality: {qb.originalityNote}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                 </div>
               ))
             )}
