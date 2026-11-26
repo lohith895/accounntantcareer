@@ -1,0 +1,9 @@
+export const REDIS_CLIENT = Symbol('REDIS_CLIENT');
+export const AUTH_NOTIFICATIONS_QUEUE = 'auth-notifications';
+export const ALLOCATION_QUEUE = 'allocation';
+export const PAYMENTS_QUEUE = 'payments';
+export const ASSESSMENTS_QUEUE = 'assessments';
+export const AI_QUEUE = 'ai';
+export const INTERVIEWS_QUEUE = 'interviews';
+export const PLACEMENTS_QUEUE = 'placements';
+export const NOTIFICATIONS_QUEUE = 'notifications';

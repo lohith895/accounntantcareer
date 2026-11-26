@@ -48,3 +48,7 @@ backend/dist
 backend/coverage
 backend/.env
 backend/storage
+
+.env
+.env.production
+.env.local
