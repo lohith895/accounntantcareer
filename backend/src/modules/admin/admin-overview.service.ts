@@ -67,6 +67,7 @@ export class AdminOverviewService {
       totalApplications,
       totalPlacements,
       pendingHRs,
+      pendingVacancies,
       systemConfigs,
       employerAgg,
       hrAgg,
@@ -84,6 +85,10 @@ export class AdminOverviewService {
       this.appModel.countDocuments().exec(),
       this.placementModel.countDocuments({ status: { $ne: 'CANDIDATE_DROPOUT' } }).exec(),
       this.hrModel.find({ approvalStatus: 'PENDING' }).sort({ createdAt: -1 }).exec(),
+      this.vacancyModel
+        .find({ status: { $in: ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED'] } })
+        .sort({ createdAt: -1 })
+        .exec(),
       this.settingsService.getAll(),
       this.employerModel
         .aggregate<AggregateCount>([
@@ -152,6 +157,7 @@ export class AdminOverviewService {
         },
       },
       pendingHRs: pendingHRs.map((hr) => hr.toJSON() as Record<string, unknown>),
+      pendingVacancies: pendingVacancies.map((v) => v.toJSON() as Record<string, unknown>),
       commissions: recentCommissions.map((c) => c.toJSON() as Record<string, unknown>),
       systemConfigs,
     };

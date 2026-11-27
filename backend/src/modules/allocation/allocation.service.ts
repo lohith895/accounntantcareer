@@ -269,7 +269,13 @@ export class AllocationService {
 
   async getMyOffers(actor: AuthenticatedUser): Promise<{
     eligibleVacancies: Record<string, unknown>[];
+    publishedVacancies: Record<string, unknown>[];
     exclusiveOffers: Record<string, unknown>[];
+    eligibilitySummary: {
+      eligible: boolean;
+      reason?: string;
+      cooldownEndsAt?: string;
+    };
   }> {
     const hr = await this.hrModel
       .findOne({ userId: new Types.ObjectId(actor.userId) })
@@ -283,7 +289,7 @@ export class AllocationService {
     const user = await this.userModel.findById(actor.userId).exec();
     const userStatus = user?.status ?? 'SUSPENDED';
 
-    const [maxActive, cooldownHours, publishedVacancies, pendingOffers] =
+    const [maxActive, cooldownHours, rawPublishedVacancies, pendingOffers] =
       await Promise.all([
         this.settingsService.getNumber('HR_MAX_ACTIVE_VACANCIES', 5),
         this.settingsService.getNumber('HR_ROLLING_COOLDOWN_HOURS', 24),
@@ -299,17 +305,73 @@ export class AllocationService {
       ]);
 
     const now = this.clock.now();
-    const eligibleVacancies = publishedVacancies
-      .filter(
-        (v) =>
-          this.isHrEligibleForVacancy(hr, userStatus, v, {
+    const lastClaim = hr.lastSelfClaimAt ?? hr.lastVacancyAcceptedAt;
+    const cooldownEndsAt =
+      lastClaim &&
+      lastClaim.getTime() + cooldownHours * 60 * 60 * 1000 > now.getTime()
+        ? new Date(
+            lastClaim.getTime() + cooldownHours * 60 * 60 * 1000,
+          ).toISOString()
+        : undefined;
+
+    const uniqueEmployerIds = Array.from(
+      new Set(rawPublishedVacancies.map((v) => String(v.employerId))),
+    );
+    const employerPairs = await Promise.all(
+      uniqueEmployerIds.map(async (empId) => {
+        const emp = await this.employersService.getById(empId).catch(() => null);
+        return [
+          empId,
+          emp
+            ? {
+                industry: emp.industry,
+                tradeName: emp.tradeName || 'Confidential Organization',
+                district: emp.district,
+                state: emp.state,
+              }
+            : null,
+        ] as const;
+      }),
+    );
+    const employerMap = new Map(employerPairs);
+
+    const eligibleVacancies: Record<string, unknown>[] = [];
+    const publishedVacancies: Record<string, unknown>[] = [];
+
+    for (const v of rawPublishedVacancies) {
+      const eligibility = this.isHrEligibleForVacancy(hr, userStatus, v, {
+        enforceCooldown: true,
+        maxActive,
+        cooldownHours,
+        now,
+      });
+      const json = v.toJSON() as Record<string, unknown>;
+      const enriched = {
+        ...json,
+        employer: employerMap.get(String(v.employerId)) ?? null,
+        eligibility,
+      };
+      publishedVacancies.push(enriched);
+      if (eligibility.eligible) {
+        eligibleVacancies.push(json);
+      }
+    }
+
+    const baseEligibility =
+      rawPublishedVacancies.length > 0
+        ? this.isHrEligibleForVacancy(hr, userStatus, rawPublishedVacancies[0], {
             enforceCooldown: true,
             maxActive,
             cooldownHours,
             now,
-          }).eligible,
-      )
-      .map((v) => v.toJSON() as Record<string, unknown>);
+          })
+        : hr.approvalStatus !== 'APPROVED'
+          ? { eligible: false, reason: 'HR_NOT_APPROVED' }
+          : hr.activeVacanciesCount >= maxActive
+            ? { eligible: false, reason: 'HR_MAX_ACTIVE_REACHED' }
+            : cooldownEndsAt
+              ? { eligible: false, reason: 'HR_COOLDOWN_ACTIVE' }
+              : { eligible: true };
 
     const offerVacancyIds = pendingOffers.map((o) => o.vacancyId);
     const offerVacancies = await this.vacancyModel
@@ -322,7 +384,15 @@ export class AllocationService {
       vacancy: vacMap.get(String(o.vacancyId)) ?? null,
     }));
 
-    return { eligibleVacancies, exclusiveOffers };
+    return {
+      eligibleVacancies,
+      publishedVacancies,
+      exclusiveOffers,
+      eligibilitySummary: {
+        ...baseEligibility,
+        ...(cooldownEndsAt ? { cooldownEndsAt } : {}),
+      },
+    };
   }
 
   async getMyVacancies(

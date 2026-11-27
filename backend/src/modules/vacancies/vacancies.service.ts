@@ -262,7 +262,9 @@ export class VacanciesService {
     query: PublicVacancyFilter,
   ): Promise<PaginatedResult<Record<string, unknown>>> {
     const { page, limit, skip, sort, q } = parsePagination(query);
-    const filter: Record<string, unknown> = { status: VacancyStatus.PUBLISHED };
+    const filter: Record<string, unknown> = {
+      status: { $in: [VacancyStatus.PUBLISHED, VacancyStatus.ASSIGNED] },
+    };
 
     if (query.category) filter.category = query.category;
     if (query.district) filter.district = query.district;
@@ -341,7 +343,10 @@ export class VacanciesService {
     const isAdmin = actor?.role === Role.ADMIN;
     const canSeeContacts = Boolean(isOwnerEmployer || isOwningHr || isAdmin);
 
-    if (vacancy.status !== VacancyStatus.PUBLISHED && !canSeeContacts) {
+    const isPubliclyVisible =
+      vacancy.status === VacancyStatus.PUBLISHED ||
+      vacancy.status === VacancyStatus.ASSIGNED;
+    if (!isPubliclyVisible && !canSeeContacts) {
       throw new NotFoundException({
         code: 'NOT_FOUND',
         message: 'Vacancy not found',

@@ -33,6 +33,18 @@ interface PendingHrItem {
   languagesSpoken: string;
 }
 
+interface PendingVacancyItem {
+  id: string;
+  publicRef: string;
+  jobTitle: string;
+  category: string;
+  district: string;
+  state: string;
+  salaryMinLPA: number;
+  salaryMaxLPA: number;
+  status: string;
+}
+
 interface AdminOverviewData {
   metrics?: {
     totalApplicants?: number;
@@ -48,6 +60,7 @@ interface AdminOverviewData {
     };
   };
   pendingHRs?: PendingHrItem[];
+  pendingVacancies?: PendingVacancyItem[];
 }
 
 export default function AdminDashboard() {
@@ -178,6 +191,44 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleVacancyAction = async (
+    vacancyId: string,
+    currentStatus: string,
+    action: "publish" | "reject",
+  ) => {
+    setActionLoading(true);
+    try {
+      if (action === "reject") {
+        await apiFetch(`/api/vacancies/${vacancyId}/reject`, {
+          method: "POST",
+          body: JSON.stringify({ comment: "Rejected by Admin" }),
+        });
+      } else {
+        if (currentStatus === "SUBMITTED") {
+          await apiFetch(`/api/vacancies/${vacancyId}/review`, {
+            method: "POST",
+            body: JSON.stringify({ comment: "Reviewed by Admin" }),
+          });
+        }
+        if (currentStatus === "SUBMITTED" || currentStatus === "UNDER_REVIEW") {
+          await apiFetch(`/api/vacancies/${vacancyId}/approve`, {
+            method: "POST",
+            body: JSON.stringify({ comment: "Approved by Admin" }),
+          });
+        }
+        await apiFetch(`/api/vacancies/${vacancyId}/publish`, {
+          method: "POST",
+          body: JSON.stringify({ comment: "Published by Admin" }),
+        });
+      }
+      await loadAdminData();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to update vacancy status");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   if (loading || !user) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
@@ -279,7 +330,7 @@ export default function AdminDashboard() {
             }`}
           >
             <UserCheck className="w-4 h-4" />
-            HR Recruiter Approvals ({data?.pendingHRs?.length ?? 0})
+            Approvals ({(data?.pendingHRs?.length ?? 0) + (data?.pendingVacancies?.length ?? 0)})
           </button>
 
           <button
@@ -291,7 +342,7 @@ export default function AdminDashboard() {
             }`}
           >
             <DollarSign className="w-4 h-4" />
-            Financial & Commission Ledgers
+            Financial &amp; Commission Ledgers
           </button>
 
           <button
@@ -362,13 +413,63 @@ export default function AdminDashboard() {
 
         {/* TAB 2: HR APPROVALS */}
         {activeTab === "approvals" && (
-          <div className="space-y-4">
-            {(!data?.pendingHRs || data.pendingHRs.length === 0) ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-500 text-sm">
-                No pending HR recruiter applications requiring verification.
-              </div>
-            ) : (
-              data.pendingHRs.map((hr) => (
+          <div className="space-y-6">
+            <div className="space-y-3">
+              <h3 className="text-sm font-bold uppercase tracking-wider text-slate-600">
+                Pending Job Vacancies ({data?.pendingVacancies?.length ?? 0})
+              </h3>
+              {(!data?.pendingVacancies || data.pendingVacancies.length === 0) ? (
+                <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-500 text-sm">
+                  No pending employer vacancies awaiting approval.
+                </div>
+              ) : (
+                data.pendingVacancies.map((vac) => (
+                  <div
+                    key={vac.id}
+                    className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  >
+                    <div>
+                      <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                        {vac.status} • {vac.publicRef}
+                      </span>
+                      <h4 className="text-base font-bold text-slate-900 mt-1">{vac.jobTitle}</h4>
+                      <p className="text-xs text-slate-500 mt-1">
+                        {vac.category} • {vac.district}, {vac.state} • ₹{vac.salaryMinLPA} - {vac.salaryMaxLPA} LPA
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => handleVacancyAction(vac.id, vac.status, "publish")}
+                        disabled={actionLoading}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition-all flex items-center gap-1.5"
+                      >
+                        <CheckCircle className="w-3.5 h-3.5" />
+                        Approve & Publish
+                      </button>
+                      <button
+                        onClick={() => handleVacancyAction(vac.id, vac.status, "reject")}
+                        disabled={actionLoading}
+                        className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold shadow-sm transition-all flex items-center gap-1.5"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="space-y-3">
+              <h3 className="text-sm font-bold uppercase tracking-wider text-slate-600">
+                Pending HR Recruiters ({data?.pendingHRs?.length ?? 0})
+              </h3>
+              {(!data?.pendingHRs || data.pendingHRs.length === 0) ? (
+                <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-500 text-sm">
+                  No pending HR recruiter applications requiring verification.
+                </div>
+              ) : (
+                data.pendingHRs.map((hr) => (
                 <div
                   key={hr.id}
                   className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4"
@@ -407,6 +508,7 @@ export default function AdminDashboard() {
                 </div>
               ))
             )}
+            </div>
           </div>
         )}
 

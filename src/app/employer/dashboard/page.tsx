@@ -83,18 +83,35 @@ export default function EmployerDashboard() {
     let active = true;
     Promise.all([
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      apiFetch<{ data?: any[] }>("/api/employers/me/vacancies").catch(() => ({ data: [] })),
+      apiFetch<{ data?: any[] }>("/api/employers/me/vacancies?limit=50").catch(() => ({ data: [] })),
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      apiFetch<{ data?: any[] }>("/api/applications").catch(() => ({ data: [] })),
-    ]).then(([dV, dA]) => {
+      apiFetch<{ data?: any[] }>("/api/applications?limit=100").catch(() => ({ data: [] })),
+      apiFetch<{ data?: Array<{ id: string; applicationId: string; status: string; employerJoiningConfirmed: boolean }> }>("/api/placements").catch(() => ({ data: [] })),
+    ]).then(([dV, dA, dP]) => {
       if (!active) return;
       setVacancies(dV.data || []);
       setApplications(dA.data || []);
+      setPlacements(dP.data || []);
     });
     return () => {
       active = false;
     };
   }, [user]);
+
+  const handleSubmitDraft = async (vacancyId: string) => {
+    setActionLoading(true);
+    try {
+      await apiFetch(`/api/vacancies/${vacancyId}/submit`, {
+        method: "POST",
+        body: JSON.stringify({ comment: "Submitted from Employer Dashboard" }),
+      });
+      await loadData();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to submit vacancy");
+    } finally {
+      setActionLoading(false);
+    }
+  };
 
   const handleSelectCandidate = async (applicationId: string) => {
     setActionLoading(true);
@@ -230,36 +247,104 @@ export default function EmployerDashboard() {
                 No vacancies posted yet. Post your first vacancy for free.
               </div>
             ) : (
-              vacancies.map((vac) => (
+              vacancies.map((vac) => {
+                const statusBadgeMap: Record<string, { label: string; cls: string }> = {
+                  DRAFT: { label: "Draft", cls: "bg-slate-100 text-slate-700" },
+                  SUBMITTED: { label: "Submitted • Pending Approval", cls: "bg-amber-100 text-amber-800" },
+                  UNDER_REVIEW: { label: "Under Admin Review", cls: "bg-amber-100 text-amber-800" },
+                  APPROVED: { label: "Approved • Publishing", cls: "bg-blue-100 text-blue-800" },
+                  PUBLISHED: { label: "Live on Jobs Board", cls: "bg-emerald-100 text-emerald-800" },
+                  ASSIGNED: { label: "HR Recruiter Assigned", cls: "bg-purple-100 text-purple-800" },
+                  REJECTED: { label: "Rejected", cls: "bg-rose-100 text-rose-800" },
+                  CLOSED: { label: "Closed", cls: "bg-slate-200 text-slate-700" },
+                };
+                const badge = statusBadgeMap[vac.status] || { label: vac.status, cls: "bg-slate-100 text-slate-700" };
+                const step =
+                  vac.status === "ASSIGNED"
+                    ? 3
+                    : vac.status === "PUBLISHED"
+                      ? 2
+                      : vac.status === "SUBMITTED" || vac.status === "UNDER_REVIEW" || vac.status === "APPROVED"
+                        ? 1
+                        : 0;
+                const appCount =
+                  vac.applicationCount ??
+                  applications.filter((a) => String(a.vacancyId) === String(vac.id)).length;
+
+                return (
                 <div
                   key={vac.id}
-                  className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm hover:border-emerald-300 transition-all"
+                  className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm hover:border-emerald-300 transition-all space-y-4"
                 >
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-mono font-semibold text-slate-400">{vac.publicRef}</span>
-                        <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                          {vac.status}
+                        <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${badge.cls}`}>
+                          {badge.label}
                         </span>
+                        {vac.enhancedAiDescription && (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
+                            AI-Enhanced JD
+                          </span>
+                        )}
                       </div>
-                      <h3 className="text-lg font-bold text-slate-900 mt-1">{vac.jobTitle}</h3>
+                      <h3 className="text-lg font-bold text-slate-900 mt-1.5">{vac.jobTitle}</h3>
                       <p className="text-xs text-slate-500 mt-1">
-                        {vac.district}, {vac.state} • ₹{vac.salaryMinLPA} - {vac.salaryMaxLPA} LPA • {vac.vacanciesCount} Vacanc{vac.vacanciesCount > 1 ? "ies" : "y"}
+                        {vac.category ? `${vac.category} • ` : ""}{vac.district}, {vac.state} • ₹{vac.salaryMinLPA} - {vac.salaryMaxLPA} LPA • {vac.vacanciesCount ?? 1} Opening{(vac.vacanciesCount ?? 1) > 1 ? "s" : ""}
                       </p>
+                      {Array.isArray(vac.softwareRequirements) && vac.softwareRequirements.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {vac.softwareRequirements.slice(0, 5).map((sw: string) => (
+                            <span key={sw} className="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
+                              {sw}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
-                    <div className="sm:text-right">
+                    <div className="sm:text-right flex flex-col sm:items-end gap-1.5 shrink-0">
                       <span className="text-xs text-slate-500 block">
-                        Applicants: <strong>{vac._count?.applications || 0}</strong>
+                        Applicants: <strong>{appCount}</strong>
                       </span>
-                      <span className="text-xs text-purple-600 font-semibold block mt-1">
-                        {vac.allocation ? "Recruiter Assigned" : "Awaiting HR Claim"}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        {vac.status === "DRAFT" && (
+                          <button
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={() => handleSubmitDraft(vac.id)}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-all disabled:opacity-50"
+                          >
+                            Submit for Approval
+                          </button>
+                        )}
+                        <Link
+                          href={`/jobs/${vac.id}`}
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 hover:border-emerald-300 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 transition-all"
+                        >
+                          Preview Job
+                        </Link>
+                      </div>
                     </div>
                   </div>
+
+                  {vac.status !== "REJECTED" && vac.status !== "CLOSED" && (
+                    <div className="pt-3 border-t border-slate-100 grid grid-cols-3 gap-2 text-[11px]">
+                      <div className={`px-2.5 py-1.5 rounded-lg font-medium text-center ${step >= 1 ? "bg-emerald-50 text-emerald-800" : "bg-slate-50 text-slate-400"}`}>
+                        1. Submitted
+                      </div>
+                      <div className={`px-2.5 py-1.5 rounded-lg font-medium text-center ${step >= 2 ? "bg-emerald-50 text-emerald-800" : "bg-slate-50 text-slate-400"}`}>
+                        2. Live on Jobs Board
+                      </div>
+                      <div className={`px-2.5 py-1.5 rounded-lg font-medium text-center ${step >= 3 ? "bg-purple-50 text-purple-800" : "bg-slate-50 text-slate-400"}`}>
+                        3. HR Recruiter Assigned
+                      </div>
+                    </div>
+                  )}
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         )}
@@ -285,15 +370,15 @@ export default function EmployerDashboard() {
                           {app.currentStatus}
                         </span>
                       </div>
-                      <h3 className="text-lg font-bold text-slate-900 mt-1">{app.applicant.fullName}</h3>
+                      <h3 className="text-lg font-bold text-slate-900 mt-1">{app.applicant?.fullName || "Candidate"}</h3>
                       <p className="text-xs text-slate-500 flex items-center gap-3 mt-1">
-                        <span>{app.applicant.highestQualification}</span>
+                        <span>{app.applicant?.highestQualification || "—"}</span>
                         <span>•</span>
-                        <span>{app.applicant.totalExperienceYears} yrs experience</span>
+                        <span>{app.applicant?.totalExperienceYears ?? 0} yrs experience</span>
                         <span>•</span>
-                        <span>Tally: {app.applicant.tallyPrimeLevel}</span>
+                        <span>Tally: {app.applicant?.tallyPrimeLevel || "—"}</span>
                         <span>•</span>
-                        <span>GST: {app.applicant.gstKnowledgeLevel}</span>
+                        <span>GST: {app.applicant?.gstKnowledgeLevel || "—"}</span>
                       </p>
                       {app.placement && (
                         <div className="mt-2 flex items-center gap-2">

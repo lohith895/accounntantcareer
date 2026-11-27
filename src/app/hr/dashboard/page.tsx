@@ -25,10 +25,16 @@ interface HrVacancy {
   id: string;
   publicRef: string;
   jobTitle: string;
+  category?: string;
   district: string;
   state: string;
   salaryMinLPA: number;
   salaryMaxLPA: number;
+  softwareRequirements?: string[];
+  eligibility?: {
+    eligible: boolean;
+    reason?: string;
+  };
   _count?: { applications?: number };
   employer?: {
     organizationName?: string;
@@ -71,6 +77,11 @@ export default function HRDashboard() {
 
   const [activeTab, setActiveTab] = useState<"available" | "active" | "candidates" | "commissions">("active");
   const [availableVacancies, setAvailableVacancies] = useState<HrVacancy[]>([]);
+  const [eligibilitySummary, setEligibilitySummary] = useState<{
+    eligible: boolean;
+    reason?: string;
+    cooldownEndsAt?: string;
+  } | null>(null);
   const [exclusiveOffers, setExclusiveOffers] = useState<HrOffer[]>([]);
   const [activeVacancies, setActiveVacancies] = useState<HrVacancy[]>([]);
   const [applications, setApplications] = useState<HrApplication[]>([]);
@@ -217,15 +228,23 @@ export default function HRDashboard() {
   const loadData = async () => {
     try {
       const [offersData, myVacanciesData, appsData] = await Promise.all([
-        apiFetch<{ eligibleVacancies?: HrVacancy[]; exclusiveOffers?: HrOffer[] }>("/api/hr/me/offers").catch(() => ({
+        apiFetch<{
+          eligibleVacancies?: HrVacancy[];
+          publishedVacancies?: HrVacancy[];
+          exclusiveOffers?: HrOffer[];
+          eligibilitySummary?: { eligible: boolean; reason?: string; cooldownEndsAt?: string };
+        }>("/api/hr/me/offers").catch(() => ({
           eligibleVacancies: [],
+          publishedVacancies: [],
           exclusiveOffers: [],
+          eligibilitySummary: undefined,
         })),
         apiFetch<{ data?: HrVacancy[] }>("/api/hr/me/vacancies").catch(() => ({ data: [] })),
         apiFetch<{ data?: HrApplication[] }>("/api/applications").catch(() => ({ data: [] })),
       ]);
 
-      setAvailableVacancies(offersData.eligibleVacancies || []);
+      setAvailableVacancies(offersData.publishedVacancies || offersData.eligibleVacancies || []);
+      setEligibilitySummary(offersData.eligibilitySummary || null);
       setExclusiveOffers(offersData.exclusiveOffers || []);
       setActiveVacancies(myVacanciesData.data || []);
       setApplications(appsData.data || []);
@@ -238,15 +257,23 @@ export default function HRDashboard() {
     if (!user || (user.role !== "HR_RECRUITER" && user.role !== "ADMIN")) return;
     let active = true;
     Promise.all([
-      apiFetch<{ eligibleVacancies?: HrVacancy[]; exclusiveOffers?: HrOffer[] }>("/api/hr/me/offers").catch(() => ({
+      apiFetch<{
+        eligibleVacancies?: HrVacancy[];
+        publishedVacancies?: HrVacancy[];
+        exclusiveOffers?: HrOffer[];
+        eligibilitySummary?: { eligible: boolean; reason?: string; cooldownEndsAt?: string };
+      }>("/api/hr/me/offers").catch(() => ({
         eligibleVacancies: [],
+        publishedVacancies: [],
         exclusiveOffers: [],
+        eligibilitySummary: undefined,
       })),
       apiFetch<{ data?: HrVacancy[] }>("/api/hr/me/vacancies").catch(() => ({ data: [] })),
       apiFetch<{ data?: HrApplication[] }>("/api/applications").catch(() => ({ data: [] })),
     ]).then(([offersData, myVacanciesData, appsData]) => {
       if (!active) return;
-      setAvailableVacancies(offersData.eligibleVacancies || []);
+      setAvailableVacancies(offersData.publishedVacancies || offersData.eligibleVacancies || []);
+      setEligibilitySummary(offersData.eligibilitySummary || null);
       setExclusiveOffers(offersData.exclusiveOffers || []);
       setActiveVacancies(myVacanciesData.data || []);
       setApplications(appsData.data || []);
@@ -721,23 +748,65 @@ export default function HRDashboard() {
               </div>
             )}
 
+            {eligibilitySummary && !eligibilitySummary.eligible && (
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  {eligibilitySummary.reason === "HR_COOLDOWN_ACTIVE"
+                    ? `24h self-claim cooldown is active${eligibilitySummary.cooldownEndsAt ? ` until ${new Date(eligibilitySummary.cooldownEndsAt).toLocaleString()}` : ""}. Published vacancies are visible below and unlock automatically when cooldown ends.`
+                    : eligibilitySummary.reason === "HR_NOT_APPROVED"
+                      ? "Your HR recruiter profile is pending Admin approval. Published vacancies will be claimable once approved."
+                      : eligibilitySummary.reason === "HR_MAX_ACTIVE_REACHED"
+                        ? "You have reached the maximum active vacancies limit. Close or complete an active vacancy before claiming another."
+                        : `Vacancy claiming is currently restricted (${eligibilitySummary.reason || "ineligible"}).`}
+                </span>
+              </div>
+            )}
+
             {availableVacancies.length === 0 && exclusiveOffers.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-slate-500 text-sm">
                 No unclaimed vacancies at this moment. You will receive notifications as new employers post.
               </div>
             ) : (
-              availableVacancies.map((vac) => (
+              availableVacancies.map((vac) => {
+                const canClaim = vac.eligibility?.eligible !== false;
+                return (
                 <div
                   key={vac.id}
                   className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm hover:border-slate-300 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                 >
                   <div>
-                    <span className="text-xs font-mono font-semibold text-slate-400">{vac.publicRef}</span>
-                    <h3 className="text-base font-bold text-slate-900 mt-0.5">{vac.jobTitle}</h3>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-mono font-semibold text-slate-400">{vac.publicRef}</span>
+                      {vac.category && (
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                          {vac.category}
+                        </span>
+                      )}
+                      {!canClaim && (
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                          {vac.eligibility?.reason === "HR_COOLDOWN_ACTIVE"
+                            ? "Cooldown Active"
+                            : vac.eligibility?.reason === "HR_NOT_APPROVED"
+                              ? "Approval Pending"
+                              : "Limit Reached"}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900 mt-1">{vac.jobTitle}</h3>
                     <p className="text-xs text-slate-500 mt-1">
                       {vac.employer?.industry || "Accounting"} • {vac.district}, {vac.state} • ₹{vac.salaryMinLPA} - {vac.salaryMaxLPA} LPA
                     </p>
-                    <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
+                    {vac.softwareRequirements && vac.softwareRequirements.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {vac.softwareRequirements.slice(0, 4).map((sw) => (
+                          <span key={sw} className="text-[11px] px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-medium">
+                            {sw}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="text-[11px] text-slate-400 mt-1.5 flex items-center gap-1">
                       <Lock className="w-3 h-3 text-slate-400" />
                       Employer contact details shielded until accepted
                     </div>
@@ -745,14 +814,15 @@ export default function HRDashboard() {
 
                   <button
                     onClick={() => handleAcceptVacancy(vac.id)}
-                    disabled={actionLoading}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-md shadow-purple-600/20 transition-all disabled:opacity-50 shrink-0"
+                    disabled={actionLoading || !canClaim}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-md shadow-purple-600/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
                   >
                     <UserCheck className="w-4 h-4" />
-                    Accept & Claim Vacancy
+                    {canClaim ? "Accept & Claim Vacancy" : "Claim Locked"}
                   </button>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         )}
