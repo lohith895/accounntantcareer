@@ -4,8 +4,13 @@ import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 
-const JWT_SECRET = process.env.JWT_SECRET || "accountantscareer-super-secret-jwt-key-2026-production-ready-secure";
-const key = new TextEncoder().encode(JWT_SECRET);
+function getJwtKey(): Uint8Array {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error("JWT_SECRET environment variable must be set (at least 32 characters).");
+  }
+  return new TextEncoder().encode(secret);
+}
 
 export const AUTH_COOKIE_NAME = "ac_auth_token";
 
@@ -40,7 +45,7 @@ export async function signAuthToken(payload: TokenPayload): Promise<string> {
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("7d")
-    .sign(key);
+    .sign(getJwtKey());
 }
 
 /**
@@ -48,7 +53,7 @@ export async function signAuthToken(payload: TokenPayload): Promise<string> {
  */
 export async function verifyAuthToken(token: string): Promise<TokenPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, key);
+    const { payload } = await jwtVerify(token, getJwtKey());
     return payload as unknown as TokenPayload;
   } catch {
     return null;
