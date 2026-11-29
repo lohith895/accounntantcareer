@@ -161,12 +161,15 @@ export class ApplicationsService {
       });
     }
 
+    const openStatuses: VacancyStatus[] = [
+      VacancyStatus.SUBMITTED,
+      VacancyStatus.UNDER_REVIEW,
+      VacancyStatus.APPROVED,
+      VacancyStatus.PUBLISHED,
+      VacancyStatus.ASSIGNED,
+    ];
     const vacancy = await this.vacancyModel.findById(dto.vacancyId).exec();
-    if (
-      !vacancy ||
-      (vacancy.status !== VacancyStatus.PUBLISHED &&
-        vacancy.status !== VacancyStatus.ASSIGNED)
-    ) {
+    if (!vacancy || !openStatuses.includes(vacancy.status)) {
       throw new NotFoundException({
         code: 'VACANCY_UNAVAILABLE',
         message: 'Vacancy is not open for applications',
