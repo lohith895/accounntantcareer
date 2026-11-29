@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
@@ -10,6 +10,7 @@ import ApplyModal from '@/components/ApplyModal';
 import { Job } from '@/types/job';
 import { apiFetch } from '@/lib/api';
 import { BackendVacancy, mapVacancyToJob } from '@/lib/vacancy-mapper';
+import { INDIAN_CITIES } from '@/data/indian-cities';
 import { Search, MapPin, SlidersHorizontal, ArrowUpDown, X, Loader2 } from 'lucide-react';
 
 function JobsContent() {
@@ -35,17 +36,8 @@ function JobsContent() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Sync state if searchParams change
-  useEffect(() => {
-    if (searchParams.get('qualification')) setSelectedQualification(searchParams.get('qualification') || '');
-    if (searchParams.get('software')) setSelectedSoftware(searchParams.get('software') || '');
-    if (searchParams.get('category')) setSelectedCategory(searchParams.get('category') || '');
-    if (searchParams.get('city')) setSelectedCity(searchParams.get('city') || '');
-    if (searchParams.get('workMode')) setSelectedWorkMode(searchParams.get('workMode') || '');
-  }, [searchParams]);
-
   // Fetch jobs from API
-  const fetchJobs = async () => {
+  const fetchJobs = useCallback(async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams();
@@ -79,23 +71,22 @@ function JobsContent() {
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchJobs();
-    }, 150);
-    return () => clearTimeout(timer);
   }, [
     searchQuery,
     selectedQualification,
     selectedSoftware,
     selectedCategory,
     selectedCity,
-    selectedWorkMode,
     selectedMinSalary,
     sortBy,
   ]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchJobs();
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [fetchJobs]);
 
   const handleResetFilters = () => {
     setSearchQuery('');
@@ -154,13 +145,12 @@ function JobsContent() {
                 className="w-full text-sm font-medium focus:outline-none bg-transparent text-slate-900"
               >
                 <option value="">All Indian Cities</option>
-                <option value="Mumbai">Mumbai</option>
-                <option value="Delhi NCR">Delhi NCR</option>
-                <option value="Bengaluru">Bengaluru</option>
-                <option value="Chennai">Chennai</option>
-                <option value="Hyderabad">Hyderabad</option>
-                <option value="Pune">Pune</option>
-                <option value="Ahmedabad">Ahmedabad</option>
+                {INDIAN_CITIES.map((city) => (
+                  <option key={city} value={city}>
+                    {city}
+                  </option>
+                ))}
+                <option value="Remote">Remote / Work From Home</option>
               </select>
             </div>
 
@@ -222,7 +212,7 @@ function JobsContent() {
                   <span className="hidden sm:inline">Sort:</span>
                   <select
                     value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as any)}
+                    onChange={(e) => setSortBy(e.target.value as 'newest' | 'salary')}
                     className="bg-transparent font-semibold text-slate-800 text-xs focus:outline-none cursor-pointer"
                   >
                     <option value="newest">Most Recent</option>

@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { Filter, RotateCcw, Award, FileSpreadsheet, MapPin, Building, Briefcase } from 'lucide-react';
-import { AccountantQualification, AccountingSoftware, AccountantRoleCategory, WorkMode } from '@/types/job';
+import { INDIAN_CITIES } from '@/data/indian-cities';
 
 interface FilterSidebarProps {
   selectedQualification: string;
@@ -56,16 +56,7 @@ const SOFTWARES = [
   'Advanced MS Excel (VLOOKUP, Pivot, BRS)'
 ];
 
-const CITIES = [
-  'All Cities',
-  'Mumbai',
-  'Delhi NCR',
-  'Bengaluru',
-  'Chennai',
-  'Hyderabad',
-  'Pune',
-  'Ahmedabad'
-];
+const CITIES = ['All Cities', ...INDIAN_CITIES, 'Remote'];
 
 const WORK_MODES = ['All Modes', 'On-site', 'Hybrid', 'Remote'];
 

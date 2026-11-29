@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import JobCard from '@/components/JobCard';
@@ -9,6 +10,7 @@ import ApplyModal from '@/components/ApplyModal';
 import { Job } from '@/types/job';
 import { apiFetch } from '@/lib/api';
 import { BackendVacancy, mapVacancyToJob } from '@/lib/vacancy-mapper';
+import { INDIAN_CITIES } from '@/data/indian-cities';
 import { 
   Calculator, 
   Search, 
@@ -19,8 +21,6 @@ import {
   ArrowRight,
   Sparkles,
   Building2,
-  CheckCircle2,
-  Users,
   UserCheck
 } from 'lucide-react';
 
@@ -70,6 +70,7 @@ const CATEGORIES = [
 ];
 
 export default function HomePage() {
+  const router = useRouter();
   const [keyword, setKeyword] = useState('');
   const [category, setCategory] = useState('');
   const [city, setCity] = useState('');
@@ -90,7 +91,7 @@ export default function HomePage() {
     if (keyword) params.append('q', keyword);
     if (category) params.append('category', category);
     if (city) params.append('city', city);
-    window.location.href = `/jobs?${params.toString()}`;
+    router.push(`/jobs?${params.toString()}`);
   };
 
   return (
@@ -171,13 +172,11 @@ export default function HomePage() {
                 className="w-full text-sm font-medium focus:outline-none bg-transparent text-slate-700 cursor-pointer"
               >
                 <option value="">All Locations</option>
-                <option value="Mumbai">Mumbai</option>
-                <option value="Delhi NCR">Delhi NCR</option>
-                <option value="Bengaluru">Bengaluru</option>
-                <option value="Chennai">Chennai</option>
-                <option value="Hyderabad">Hyderabad</option>
-                <option value="Pune">Pune</option>
-                <option value="Ahmedabad">Ahmedabad</option>
+                {INDIAN_CITIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
                 <option value="Remote">Remote</option>
               </select>
             </div>

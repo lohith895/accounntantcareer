@@ -5,17 +5,15 @@ import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { apiFetch } from '@/lib/api';
+import { INDIAN_CITIES, getStateForCity } from '@/data/indian-cities';
 import { 
   Building2, 
-  PlusCircle, 
   Briefcase, 
   Award, 
-  FileSpreadsheet, 
   MapPin, 
   CheckCircle2, 
   AlertCircle,
-  Loader2,
-  UserCheck
+  Loader2
 } from 'lucide-react';
 import { 
   CompanyType, 
@@ -144,11 +142,6 @@ export default function PostJobPage() {
         .map((r) => r.trim())
         .filter(Boolean);
 
-      const benefits = formData.benefitsText
-        .split('\n')
-        .map((b) => b.trim())
-        .filter(Boolean);
-
       const employmentType =
         formData.jobType === 'Part-Time'
           ? 'PART_TIME'
@@ -161,7 +154,7 @@ export default function PostJobPage() {
         body: JSON.stringify({
           jobTitle: formData.title,
           category: formData.category,
-          state: 'Andhra Pradesh',
+          state: getStateForCity(formData.city),
           district: formData.city || 'Visakhapatnam',
           cityArea: formData.location || formData.city || 'Main Office',
           salaryMinLPA: Number(formData.salaryMinLPA) || 3,
@@ -330,14 +323,11 @@ export default function PostJobPage() {
                       onChange={(e) => setFormData({ ...formData, city: e.target.value })}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                     >
-                      <option value="Mumbai">Mumbai</option>
-                      <option value="Delhi NCR">Delhi NCR</option>
-                      <option value="Bengaluru">Bengaluru</option>
-                      <option value="Chennai">Chennai</option>
-                      <option value="Hyderabad">Hyderabad</option>
-                      <option value="Pune">Pune</option>
-                      <option value="Ahmedabad">Ahmedabad</option>
-                      <option value="Kolkata">Kolkata</option>
+                      {INDIAN_CITIES.map((city) => (
+                        <option key={city} value={city}>
+                          {city}
+                        </option>
+                      ))}
                       <option value="Remote">Remote / Work From Home</option>
                     </select>
                   </div>
