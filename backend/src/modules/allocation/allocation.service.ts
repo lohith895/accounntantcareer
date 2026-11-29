@@ -93,9 +93,6 @@ export class AllocationService {
       now: Date;
     },
   ): EligibilityCheckResult {
-    if (hr.approvalStatus !== 'APPROVED') {
-      return { eligible: false, reason: 'HR_NOT_APPROVED' };
-    }
     if (userStatus !== 'ACTIVE') {
       return { eligible: false, reason: 'USER_NOT_ACTIVE' };
     }
@@ -163,7 +160,6 @@ export class AllocationService {
         .findOneAndUpdate(
           {
             _id: hr._id,
-            approvalStatus: 'APPROVED',
             isAvailableNow: true,
             barredVacancyIds: { $ne: vacancy._id },
             barredEmployerIds: { $ne: vacancy.employerId },
@@ -200,11 +196,27 @@ export class AllocationService {
         });
       }
 
-      // b) Atomic Vacancy claim (PUBLISHED -> ASSIGNED)
+      // b) Atomic Vacancy claim (open status -> ASSIGNED)
       const claimedVacancy = await this.vacancyModel
         .findOneAndUpdate(
-          { _id: vacancy._id, status: VacancyStatus.PUBLISHED },
-          { $set: { status: VacancyStatus.ASSIGNED, assignedHrId: hr._id } },
+          {
+            _id: vacancy._id,
+            status: {
+              $in: [
+                VacancyStatus.PUBLISHED,
+                VacancyStatus.SUBMITTED,
+                VacancyStatus.UNDER_REVIEW,
+                VacancyStatus.APPROVED,
+              ],
+            },
+          },
+          {
+            $set: {
+              status: VacancyStatus.ASSIGNED,
+              assignedHrId: hr._id,
+              publishedAt: vacancy.publishedAt ?? now,
+            },
+          },
           { new: true, session },
         )
         .exec();
@@ -294,8 +306,17 @@ export class AllocationService {
         this.settingsService.getNumber('HR_MAX_ACTIVE_VACANCIES', 5),
         this.settingsService.getNumber('HR_ROLLING_COOLDOWN_HOURS', 24),
         this.vacancyModel
-          .find({ status: VacancyStatus.PUBLISHED })
-          .sort({ publishedAt: -1 })
+          .find({
+            status: {
+              $in: [
+                VacancyStatus.PUBLISHED,
+                VacancyStatus.SUBMITTED,
+                VacancyStatus.UNDER_REVIEW,
+                VacancyStatus.APPROVED,
+              ],
+            },
+          })
+          .sort({ publishedAt: -1, createdAt: -1 })
           .limit(50)
           .exec(),
         this.offerModel
@@ -365,13 +386,11 @@ export class AllocationService {
             cooldownHours,
             now,
           })
-        : hr.approvalStatus !== 'APPROVED'
-          ? { eligible: false, reason: 'HR_NOT_APPROVED' }
-          : hr.activeVacanciesCount >= maxActive
-            ? { eligible: false, reason: 'HR_MAX_ACTIVE_REACHED' }
-            : cooldownEndsAt
-              ? { eligible: false, reason: 'HR_COOLDOWN_ACTIVE' }
-              : { eligible: true };
+        : hr.activeVacanciesCount >= maxActive
+          ? { eligible: false, reason: 'HR_MAX_ACTIVE_REACHED' }
+          : cooldownEndsAt
+            ? { eligible: false, reason: 'HR_COOLDOWN_ACTIVE' }
+            : { eligible: true };
 
     const offerVacancyIds = pendingOffers.map((o) => o.vacancyId);
     const offerVacancies = await this.vacancyModel

@@ -97,7 +97,12 @@ export class VacanciesController {
     @Body() dto: VacancyTransitionDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<Record<string, unknown>> {
-    return this.vacanciesService.submitByOwner(id, user, dto.comment);
+    return this.vacanciesService.submitByOwner(
+      id,
+      user,
+      dto.comment,
+      dto.autoPublish,
+    );
   }
 
   @Post('vacancies/:id/review')

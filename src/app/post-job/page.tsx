@@ -182,7 +182,10 @@ export default function PostJobPage() {
 
       await apiFetch(`/api/vacancies/${created.id}/submit`, {
         method: 'POST',
-        body: JSON.stringify({ comment: 'Submitted via Employer Post-Job form' }),
+        body: JSON.stringify({
+          comment: 'Published via Employer Post-Job form',
+          autoPublish: true,
+        }),
       });
 
       setSuccess(true);
@@ -224,9 +227,9 @@ export default function PostJobPage() {
               <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-10 h-10" />
               </div>
-              <h2 className="text-2xl font-bold text-slate-900">Job Opening Submitted!</h2>
+              <h2 className="text-2xl font-bold text-slate-900">Job Opening Published!</h2>
               <p className="text-sm text-slate-600 max-w-md mx-auto">
-                Your AI-enhanced accountant vacancy has been submitted for admin approval and will appear on the Jobs Board and HR Recruiter queue once published.
+                Your AI-enhanced accountant vacancy is now live on the Jobs Board and visible to HR Recruiters. Redirecting...
               </p>
             </div>
           ) : (
@@ -597,7 +600,7 @@ export default function PostJobPage() {
               {/* Submit CTA */}
               <div className="pt-4 border-t border-slate-200 flex items-center justify-between">
                 <p className="text-xs text-slate-500">
-                  Your listing will be submitted for admin approval and published to AccountantsCareer.com once approved.
+                  Your listing will be AI-enhanced and published immediately to AccountantsCareer.com.
                 </p>
 
                 <button
@@ -606,7 +609,7 @@ export default function PostJobPage() {
                   className="inline-flex items-center gap-2 px-8 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all disabled:opacity-50"
                 >
                   {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-                  Submit Accountant Opening
+                  Publish Accountant Opening
                 </button>
               </div>
 

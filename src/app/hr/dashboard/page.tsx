@@ -60,6 +60,7 @@ interface HrOffer {
 
 interface HrApplication {
   id: string;
+  vacancyId?: string;
   applicationNumber: string;
   currentStatus: string;
   applicant: {
@@ -546,7 +547,11 @@ export default function HRDashboard() {
                 </button>
               </div>
             ) : (
-              activeVacancies.map((vac) => (
+              activeVacancies.map((vac) => {
+                const vacApps = applications.filter(
+                  (a) => String(a.vacancyId ?? '') === String(vac.id),
+                );
+                return (
                 <div
                   key={vac.id}
                   className="bg-white border border-purple-200 rounded-2xl p-6 shadow-sm hover:border-purple-300 transition-all"
@@ -638,8 +643,49 @@ export default function HRDashboard() {
                       </button>
                     </div>
                   </div>
+
+                  {/* APPLICANTS FOR THIS VACANCY */}
+                  <div className="mt-4 p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                        Applicants for This Vacancy ({vacApps.length})
+                      </span>
+                      {vacApps.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("candidates")}
+                          className="text-xs font-semibold text-purple-600 hover:text-purple-700 underline underline-offset-2"
+                        >
+                          Manage in Candidates Tab
+                        </button>
+                      )}
+                    </div>
+                    {vacApps.length === 0 ? (
+                      <p className="text-xs text-slate-500">
+                        No applicants have applied to this vacancy yet.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-slate-200">
+                        {vacApps.map((app) => (
+                          <div key={app.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                            <div>
+                              <span className="font-semibold text-slate-900">{app.applicant?.fullName || "Applicant"}</span>
+                              <span className="text-slate-400 font-mono ml-2">{app.applicationNumber}</span>
+                              <div className="text-[11px] text-slate-500 mt-0.5">
+                                {app.applicant?.highestQualification || "—"} • {app.applicant?.totalExperienceYears ?? 0} yrs exp • Tally: {app.applicant?.tallyPrimeLevel || "—"} • GST: {app.applicant?.gstKnowledgeLevel || "—"}
+                              </div>
+                            </div>
+                            <span className="self-start sm:self-center text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">
+                              {app.currentStatus}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              ))
+                );
+              })
             )}
 
             {progressVacancyId && (

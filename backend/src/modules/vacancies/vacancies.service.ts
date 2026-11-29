@@ -191,6 +191,7 @@ export class VacanciesService {
     vacancyId: string,
     actor: AuthenticatedUser,
     comment?: string,
+    autoPublish = false,
   ): Promise<Record<string, unknown>> {
     const vacancy = await this.findByIdOr404(vacancyId);
     const employer = await this.employersService.getByUserId(actor.userId);
@@ -199,7 +200,32 @@ export class VacanciesService {
       'Vacancy',
     );
 
-    return this.transition(vacancy, VacancyStatus.SUBMITTED, actor, comment);
+    const submitted = await this.transition(
+      vacancy,
+      VacancyStatus.SUBMITTED,
+      actor,
+      comment,
+    );
+    if (!autoPublish) {
+      return submitted;
+    }
+
+    const stages: VacancyStatus[] = [
+      VacancyStatus.UNDER_REVIEW,
+      VacancyStatus.APPROVED,
+      VacancyStatus.PUBLISHED,
+    ];
+    let latest = submitted;
+    for (const stage of stages) {
+      const current = await this.findByIdOr404(vacancyId);
+      latest = await this.transition(
+        current,
+        stage,
+        actor,
+        comment ?? 'Auto-published by employer',
+      );
+    }
+    return latest;
   }
 
   async adminTransition(
@@ -263,7 +289,15 @@ export class VacanciesService {
   ): Promise<PaginatedResult<Record<string, unknown>>> {
     const { page, limit, skip, sort, q } = parsePagination(query);
     const filter: Record<string, unknown> = {
-      status: { $in: [VacancyStatus.PUBLISHED, VacancyStatus.ASSIGNED] },
+      status: {
+        $in: [
+          VacancyStatus.SUBMITTED,
+          VacancyStatus.UNDER_REVIEW,
+          VacancyStatus.APPROVED,
+          VacancyStatus.PUBLISHED,
+          VacancyStatus.ASSIGNED,
+        ],
+      },
     };
 
     if (query.category) filter.category = query.category;
@@ -344,6 +378,9 @@ export class VacanciesService {
     const canSeeContacts = Boolean(isOwnerEmployer || isOwningHr || isAdmin);
 
     const isPubliclyVisible =
+      vacancy.status === VacancyStatus.SUBMITTED ||
+      vacancy.status === VacancyStatus.UNDER_REVIEW ||
+      vacancy.status === VacancyStatus.APPROVED ||
       vacancy.status === VacancyStatus.PUBLISHED ||
       vacancy.status === VacancyStatus.ASSIGNED;
     if (!isPubliclyVisible && !canSeeContacts) {

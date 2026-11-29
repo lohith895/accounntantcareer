@@ -103,7 +103,10 @@ export default function EmployerDashboard() {
     try {
       await apiFetch(`/api/vacancies/${vacancyId}/submit`, {
         method: "POST",
-        body: JSON.stringify({ comment: "Submitted from Employer Dashboard" }),
+        body: JSON.stringify({
+          comment: "Published from Employer Dashboard",
+          autoPublish: true,
+        }),
       });
       await loadData();
     } catch (err) {
@@ -316,7 +319,7 @@ export default function EmployerDashboard() {
                             onClick={() => handleSubmitDraft(vac.id)}
                             className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-all disabled:opacity-50"
                           >
-                            Submit for Approval
+                            Publish Job
                           </button>
                         )}
                         <Link

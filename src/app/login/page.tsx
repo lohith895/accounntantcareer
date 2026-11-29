@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
-import { Briefcase, Lock, Mail, ArrowRight, ShieldCheck, UserCheck, Building2, User } from "lucide-react";
+import { Briefcase, Lock, Mail, ArrowRight } from "lucide-react";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -35,12 +35,6 @@ export default function LoginPage() {
     if (!res.success) {
       setError(res.error || "Login failed");
     }
-  };
-
-  const fillQuickLogin = (demoEmail: string) => {
-    setEmail(demoEmail);
-    setPassword("Password@123");
-    setError(null);
   };
 
   return (
@@ -115,62 +109,6 @@ export default function LoginPage() {
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
-
-          {/* Quick Demo Switcher */}
-          <div className="mt-8 pt-6 border-t border-slate-700/80">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 text-center mb-3">
-              ⚡ Quick Demo 1-Click Access
-            </p>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => fillQuickLogin("admin@accountantscareer.com")}
-                className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-700 hover:border-blue-500 text-slate-300 hover:text-white flex items-center gap-2 transition-all text-left"
-              >
-                <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
-                <div>
-                  <div className="font-semibold text-white">Admin</div>
-                  <div className="text-[10px] text-slate-400 truncate">Platform Control</div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => fillQuickLogin("srinivas.employer@example.com")}
-                className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-700 hover:border-blue-500 text-slate-300 hover:text-white flex items-center gap-2 transition-all text-left"
-              >
-                <Building2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <div>
-                  <div className="font-semibold text-white">Employer</div>
-                  <div className="text-[10px] text-slate-400 truncate">Post & Hire Free</div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => fillQuickLogin("ramesh.hr@example.com")}
-                className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-700 hover:border-blue-500 text-slate-300 hover:text-white flex items-center gap-2 transition-all text-left"
-              >
-                <UserCheck className="w-4 h-4 text-purple-400 shrink-0" />
-                <div>
-                  <div className="font-semibold text-white">HR Recruiter</div>
-                  <div className="text-[10px] text-slate-400 truncate">₹500 / Placement</div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => fillQuickLogin("anil.applicant@example.com")}
-                className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-700 hover:border-blue-500 text-slate-300 hover:text-white flex items-center gap-2 transition-all text-left"
-              >
-                <User className="w-4 h-4 text-blue-400 shrink-0" />
-                <div>
-                  <div className="font-semibold text-white">Accountant</div>
-                  <div className="text-[10px] text-slate-400 truncate">Paid Entitled</div>
-                </div>
-              </button>
-            </div>
-          </div>
 
           <div className="mt-6 text-center text-xs text-slate-400">
             Don&apos;t have an account?{" "}
