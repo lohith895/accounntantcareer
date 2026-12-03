@@ -188,7 +188,11 @@ export class UsersService {
       applicant: applicant
         ? {
             id: String(applicant._id),
-            isEntitled: applicant.isEntitled,
+            isEntitled: Boolean(
+              applicant.isEntitled &&
+                (!applicant.entitlementValidUntil ||
+                  applicant.entitlementValidUntil.getTime() > Date.now()),
+            ),
             currentCity: applicant.currentCity,
             currentState: applicant.currentState,
             totalExperienceYears: applicant.totalExperienceYears,

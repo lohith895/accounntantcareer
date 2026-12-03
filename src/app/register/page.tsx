@@ -1,12 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, Suspense } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { Briefcase, Lock, Mail, Phone, User, Building2, UserCheck, ArrowRight } from "lucide-react";
 
-export default function RegisterPage() {
+function RegisterFormContent() {
   const [role, setRole] = useState<"APPLICANT" | "EMPLOYER" | "HR_RECRUITER">("APPLICANT");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -16,16 +16,26 @@ export default function RegisterPage() {
   const [submitting, setSubmitting] = useState(false);
   const { register, user } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const rawRedirect = searchParams.get("redirect");
+  const redirectTarget =
+    rawRedirect && rawRedirect.startsWith("/") && !rawRedirect.startsWith("//")
+      ? rawRedirect
+      : null;
 
   // If already logged in, redirect
   React.useEffect(() => {
     if (user) {
+      if (redirectTarget) {
+        router.push(redirectTarget);
+        return;
+      }
       if (user.role === "ADMIN") router.push("/admin/dashboard");
       else if (user.role === "EMPLOYER") router.push("/employer/dashboard");
       else if (user.role === "HR_RECRUITER") router.push("/hr/dashboard");
       else router.push("/applicant/dashboard");
     }
-  }, [user, router]);
+  }, [user, router, redirectTarget]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -230,13 +240,30 @@ export default function RegisterPage() {
 
           <div className="mt-6 text-center text-xs text-slate-400">
             Already registered?{" "}
-            <Link href="/login" className="text-blue-400 hover:text-blue-300 font-semibold underline">
+            <Link
+              href={redirectTarget ? `/login?redirect=${encodeURIComponent(redirectTarget)}` : "/login"}
+              className="text-blue-400 hover:text-blue-300 font-semibold underline"
+            >
               Sign in to your portal
             </Link>
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400 text-sm">
+          Loading registration...
+        </div>
+      }
+    >
+      <RegisterFormContent />
+    </Suspense>
   );
 }
 

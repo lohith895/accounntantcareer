@@ -1,28 +1,42 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, Suspense } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { Briefcase, Lock, Mail, ArrowRight } from "lucide-react";
 
-export default function LoginPage() {
+function getSafeRedirect(raw: string | null): string | null {
+  if (!raw) return null;
+  if (raw.startsWith("/") && !raw.startsWith("//")) {
+    return raw;
+  }
+  return null;
+}
+
+function LoginFormContent() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const { login, user } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const redirectTarget = getSafeRedirect(searchParams.get("redirect"));
 
   // If already logged in, redirect
   React.useEffect(() => {
     if (user) {
+      if (redirectTarget) {
+        router.push(redirectTarget);
+        return;
+      }
       if (user.role === "ADMIN") router.push("/admin/dashboard");
       else if (user.role === "EMPLOYER") router.push("/employer/dashboard");
       else if (user.role === "HR_RECRUITER") router.push("/hr/dashboard");
       else router.push("/applicant/dashboard");
     }
-  }, [user, router]);
+  }, [user, router, redirectTarget]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -36,6 +50,10 @@ export default function LoginPage() {
       setError(res.error || "Login failed");
     }
   };
+
+  const registerHref = redirectTarget
+    ? `/register?redirect=${encodeURIComponent(redirectTarget)}`
+    : "/register";
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-900 via-slate-800 to-slate-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
@@ -53,7 +71,7 @@ export default function LoginPage() {
           Sign in to your portal
         </h2>
         <p className="mt-2 text-sm text-slate-400">
-          Specialised Recruitment Ecosystem for Accountants & Recruiters
+          Specialised Recruitment Ecosystem for Accountants &amp; Recruiters
         </p>
       </div>
 
@@ -112,7 +130,7 @@ export default function LoginPage() {
 
           <div className="mt-6 text-center text-xs text-slate-400">
             Don&apos;t have an account?{" "}
-            <Link href="/register" className="text-blue-400 hover:text-blue-300 font-semibold underline">
+            <Link href={registerHref} className="text-blue-400 hover:text-blue-300 font-semibold underline">
               Create an account
             </Link>
           </div>
@@ -122,3 +140,16 @@ export default function LoginPage() {
   );
 }
 
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400 text-sm">
+          Loading sign-in...
+        </div>
+      }
+    >
+      <LoginFormContent />
+    </Suspense>
+  );
+}

@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 
 export default function ApplicantDashboard() {
-  const { user, loading, refreshUser } = useAuth();
+  const { user, loading } = useAuth();
   const router = useRouter();
 
   const [activeTab, setActiveTab] = useState<"applications" | "passport" | "profile">("applications");
@@ -50,24 +50,12 @@ export default function ApplicantDashboard() {
   const [interviews, setInterviews] = useState<
     Array<{ id: string; applicationId: string; roundType: string; scheduledAt: string; status: string }>
   >([]);
-  const [payingFee, setPayingFee] = useState(false);
-  const [, setPaymentSuccess] = useState(false);
 
   useEffect(() => {
     if (!loading && (!user || user.role !== "APPLICANT")) {
       router.push("/login");
     }
   }, [user, loading, router]);
-
-  const fetchApplications = async () => {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const data = await apiFetch<{ data?: any[] }>("/api/applicants/me/applications");
-      setApplications(data.data || []);
-    } catch (e) {
-      console.error(e);
-    }
-  };
 
   useEffect(() => {
     if (user && user.role === "APPLICANT") {
@@ -142,85 +130,6 @@ export default function ApplicantDashboard() {
     }
   };
 
-  const loadRazorpayScript = (): Promise<boolean> =>
-    new Promise((resolve) => {
-      if (typeof window === "undefined") return resolve(false);
-      if ((window as unknown as { Razorpay?: unknown }).Razorpay) return resolve(true);
-      const script = document.createElement("script");
-      script.src = "https://checkout.razorpay.com/v1/checkout.js";
-      script.onload = () => resolve(true);
-      script.onerror = () => resolve(false);
-      document.body.appendChild(script);
-    });
-
-  const handlePayEntitlementFee = async () => {
-    setPayingFee(true);
-    try {
-      const order = await apiFetch<{
-        orderId: string;
-        amountPaise: number;
-        currency: string;
-        keyId: string;
-      }>("/api/payments/orders", {
-        method: "POST",
-        headers: { "Idempotency-Key": crypto.randomUUID() },
-        body: JSON.stringify({}),
-      });
-
-      const loaded = await loadRazorpayScript();
-      const RazorpayCtor = (
-        window as unknown as {
-          Razorpay?: new (opts: Record<string, unknown>) => { open: () => void };
-        }
-      ).Razorpay;
-
-      if (!loaded || !RazorpayCtor) {
-        alert("Unable to load Razorpay Checkout. Please check your connection.");
-        return;
-      }
-
-      const rzp = new RazorpayCtor({
-        key: order.keyId,
-        amount: order.amountPaise,
-        currency: order.currency,
-        name: "AccountantsCareer.com",
-        description: "One-time ₹299 Platform Entitlement",
-        order_id: order.orderId,
-        prefill: {
-          name: user?.fullName,
-          email: user?.email,
-          contact: user?.phone || "",
-        },
-        handler: async (resp: {
-          razorpay_order_id: string;
-          razorpay_payment_id: string;
-          razorpay_signature: string;
-        }) => {
-          try {
-            await apiFetch("/api/payments/verify", {
-              method: "POST",
-              body: JSON.stringify({
-                orderId: resp.razorpay_order_id,
-                paymentId: resp.razorpay_payment_id,
-                signature: resp.razorpay_signature,
-              }),
-            });
-            setPaymentSuccess(true);
-            await refreshUser();
-            await fetchApplications();
-          } catch (err) {
-            alert(err instanceof ApiError ? err.message : "Payment verification failed");
-          }
-        },
-      });
-      rzp.open();
-    } catch (err) {
-      alert(err instanceof ApiError ? err.message : "Payment processing error");
-    } finally {
-      setPayingFee(false);
-    }
-  };
-
   if (loading || !user) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
@@ -278,14 +187,13 @@ export default function ApplicantDashboard() {
                 </div>
               ) : (
                 <div className="inline-flex flex-col sm:items-end">
-                  <button
-                    onClick={handlePayEntitlementFee}
-                    disabled={payingFee}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-md shadow-blue-600/20 transition-all disabled:opacity-50"
+                  <Link
+                    href="/payment"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-md shadow-blue-600/20 transition-all"
                   >
                     <CreditCard className="w-4 h-4" />
-                    {payingFee ? "Processing..." : "Activate Entitlement (₹299)"}
-                  </button>
+                    Activate Entitlement (₹299)
+                  </Link>
                   <p className="text-[11px] text-amber-600 mt-1 flex items-center gap-1">
                     <AlertCircle className="w-3.5 h-3.5" />
                     One-time fee unlocks unlimited job applications

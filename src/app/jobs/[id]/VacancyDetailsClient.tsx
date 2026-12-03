@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { Suspense } from 'react';
 import JobDetailsClient from './JobDetailsClient';
 import { BackendVacancy, mapVacancyToJob } from '@/lib/vacancy-mapper';
 
@@ -13,5 +13,9 @@ export default function VacancyDetailsClient({ vacancy, similarVacancies }: Prop
   const job = mapVacancyToJob(vacancy);
   const similarJobs = similarVacancies.map(mapVacancyToJob);
 
-  return <JobDetailsClient job={job} similarJobs={similarJobs} />;
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-slate-50" />}>
+      <JobDetailsClient job={job} similarJobs={similarJobs} />
+    </Suspense>
+  );
 }

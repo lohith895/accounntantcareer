@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import ApplyModal from '@/components/ApplyModal';
@@ -29,8 +30,18 @@ interface Props {
 }
 
 export default function JobDetailsClient({ job, similarJobs }: Props) {
+  const searchParams = useSearchParams();
   const [applyModalOpen, setApplyModalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const shouldAutoApply =
+      searchParams.get('apply') === 'true' ||
+      (typeof window !== 'undefined' && window.location.hash === '#apply');
+    if (shouldAutoApply) {
+      setApplyModalOpen(true);
+    }
+  }, [searchParams]);
 
   const handleShare = () => {
     if (navigator.clipboard) {
